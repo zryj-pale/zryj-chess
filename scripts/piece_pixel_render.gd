@@ -37,10 +37,20 @@ var _view_transform := Transform3D.IDENTITY
 var _has_frame := false
 var _delicate_edges := false
 var _wood_tint := Color.WHITE
+var _invert := false
+var _brightness := 1.0
+# The base (white) pieces are lightened to the cream of the 2D rook sprite,
+# nudged slightly towards orange wood; the reference is the average luminance
+# of the untinted rendered wood.
+const BASE_TINT := Color8(236, 200, 132)
+const BASE_TINT_REFERENCE_LUMINANCE := 79.0 / 255.0
+const BASE_TINT_STRENGTH := 1.0
 
-func configure(model: Node3D, delicate_edges := false, wood_tint := Color.WHITE) -> void:
+func configure(model: Node3D, delicate_edges := false, wood_tint := Color.WHITE, invert := false, brightness := 1.0) -> void:
 	_delicate_edges = delicate_edges
 	_wood_tint = wood_tint
+	_invert = invert
+	_brightness = brightness
 	texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	shaded = false
 	alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
@@ -128,6 +138,11 @@ func _create_outline_pipeline() -> void:
 	var reduce_material := ShaderMaterial.new()
 	reduce_material.shader = PIXEL_REDUCE_SHADER
 	reduce_material.set_shader_parameter("source_texture", outline_composite.get_texture())
+	reduce_material.set_shader_parameter("tint_color", Vector3(BASE_TINT.r, BASE_TINT.g, BASE_TINT.b))
+	reduce_material.set_shader_parameter("tint_reference_luminance", BASE_TINT_REFERENCE_LUMINANCE)
+	reduce_material.set_shader_parameter("tint_strength", BASE_TINT_STRENGTH)
+	reduce_material.set_shader_parameter("brightness", _brightness)
+	reduce_material.set_shader_parameter("invert", _invert)
 	pixel_capture = _canvas_pass("PixelCapture80", RESOLUTION, outline_composite.get_texture(), reduce_material)
 
 func _canvas_pass(pass_name: String, pass_size: int, source: Texture2D, material: Material) -> SubViewport:

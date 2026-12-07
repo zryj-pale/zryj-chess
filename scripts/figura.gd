@@ -2,6 +2,9 @@ extends Node3D
 
 @export var typ: String
 @export var kolor: String
+# Figury botów i bossów: negatyw jasnego drewna ("blueprint"), w każdym kolorze.
+# Ustawiać przed dodaniem do sceny, albo wywołać promocja(typ), żeby odświeżyć.
+@export var blueprint := false
 
 # Modele stoją podstawą na kafelku. Ich rzeczywisty widok perspektywiczny
 # jest renderowany ze wspólną gęstością pikseli, także podczas ruchu.
@@ -54,6 +57,9 @@ const SLIDE_MAX_TIME := 0.4
 const SLIDE_MAX_TIME_WITH_BOUNCES := 0.65
 const KNIGHT_HOP_HEIGHT := 0.6
 const Dym := preload("res://scripts/dym.gd")
+
+# Czarne mają te same drewniane modele co białe, tylko przyciemnione.
+const PRZYCIEMNIENIE_CZARNYCH := 0.42
 
 var _model_sprite: Sprite3D
 # Przesunięcie jest czysto wizualne: position (czytane przez logikę) jest już
@@ -219,7 +225,8 @@ func _zastosuj_typ() -> void:
 		$Zawartosc.add_child(_model_sprite)
 		# The knight's broad faces read brighter than the other wooden models.
 		var wood_tint := Color(0.88, 0.88, 0.88) if typ == "S" else Color.WHITE
-		_model_sprite.configure(model, true, wood_tint)
+		var jasnosc := PRZYCIEMNIENIE_CZARNYCH if kolor == "c" and not blueprint else 1.0
+		_model_sprite.configure(model, true, wood_tint, blueprint, jasnosc)
 	($Zawartosc/tekstura as Sprite3D).visible = model == null
 	if model == null:
 		var nazwa: String = NAZWY.get(typ + kolor, NAZWY["Pb"])

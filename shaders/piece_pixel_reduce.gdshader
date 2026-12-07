@@ -5,6 +5,13 @@ render_mode unshaded;
 // footprint instead of throwing away three samples during pixelisation.
 // All other colours retain nearest sampling; no blur or temporal trails.
 uniform sampler2D source_texture : source_color, filter_nearest, repeat_disable;
+// Recolours the wood fill (never the ink): grain survives as luminance, scaled
+// so the average wood tone lands exactly on tint_color.
+uniform vec3 tint_color = vec3(1.0);
+uniform float tint_reference_luminance = 1.0;
+uniform float tint_strength = 0.0;
+uniform float brightness = 1.0;
+uniform bool invert = false;
 
 void fragment() {
 	vec2 source_size = vec2(textureSize(source_texture, 0));
@@ -22,5 +29,11 @@ void fragment() {
 			}
 		}
 	}
+	float luminance = dot(result.rgb, vec3(0.299, 0.587, 0.114));
+	vec3 tinted = clamp(tint_color * luminance / tint_reference_luminance, 0.0, 1.0);
+	result.rgb = mix(result.rgb, tinted, tint_strength) * brightness;
 	COLOR = mix(result, vec4(0.0, 0.0, 0.0, 1.0), ink);
+	if (invert) {
+		COLOR.rgb = vec3(1.0) - COLOR.rgb;
+	}
 }
