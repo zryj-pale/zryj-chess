@@ -15,6 +15,10 @@ extends Node2D
 
 const TILE_SIZE_3D := 1.0
 const PIECE_Y := TILE_SIZE_3D * 0.5 # lifts pieces/marker so they stand on the tile plane instead of poking through it
+# How close (along its route) a capturing piece gets before its sprite starts
+# to cover the captured one.
+const CAPTURE_OVERLAP_DISTANCE := TILE_SIZE_3D * 1.0
+const Dym := preload("res://scripts/dym.gd")
 const PIECE_HEIGHT := TILE_SIZE_3D # a billboard piece is one tile tall; the camera has to keep its top in frame too
 const CAMERA_TILT_DEG := 55.0 # degrees down from horizontal - the "old 3D game" angled look
 const CAMERA_MIN_DISTANCE := 1.0
@@ -615,7 +619,7 @@ func ruch(figura, cel: Vector2i, from_network := false) -> bool:
 			var occupant = stoi_figura(cel)
 			_przesun(figura, cel)
 			if occupant:
-				zbicie(occupant, figura.czas_do_konca_przesuniecia())
+				zbicie(occupant, figura)
 			_refresh_match_tint()
 		return true
 	if not figura or game_finished or duck_pending or figura.kolor != kolor_posuniecia:
@@ -656,7 +660,7 @@ func _apply_move(figura, cel: Vector2i) -> void:
 	else:
 		_przesun(figura, cel, GameRules.move_path(pieces_before, dostepne_pola, mover_index, cel, active_cards, duck_position))
 	if occupant and not is_swap:
-		zbicie(occupant, figura.czas_do_konca_przesuniecia())
+		zbicie(occupant, figura)
 	if rook_figure:
 		_przesun(rook_figure, castle["rook_to"])
 	var mover := kolor_posuniecia
@@ -849,16 +853,21 @@ func dodaj(typ: String, kolor: String, pole: Vector2i) -> void:
 	figury.append(figura)
 	figura.position = _piece_position(pole)
 
-# Logically the piece is gone at once; visually it waits for the capturer to
-# arrive, so the opponent can already answer while the capture still plays.
-func zbicie(figura, delay := 0.0) -> void:
+# Logically the piece is gone at once; visually it waits for the capturer, so
+# the opponent can already answer while the capture still plays. The smoke is
+# already thick by the time the two sprites would start to overlap, and the
+# victim vanishes under it then, so they are never seen standing in each other.
+func zbicie(figura, capturer = null) -> void:
 	figury.erase(figura)
-	if delay <= 0.0:
+	var arrival: float = capturer.czas_do_konca_przesuniecia() if capturer else 0.0
+	if arrival <= 0.0:
 		figura.queue_free()
 		$dzwiek/zbicie.play()
 		return
-	figura.zbij_wizualnie(delay, TILE_SIZE_3D)
-	create_tween().tween_callback($dzwiek/zbicie.play).set_delay(delay)
+	var overlap: float = capturer.czas_do_zblizenia(CAPTURE_OVERLAP_DISTANCE)
+	var smoke_at := maxf(overlap - Dym.COVER_TIME, 0.0)
+	figura.zbij_wizualnie(smoke_at, overlap, TILE_SIZE_3D)
+	create_tween().tween_callback($dzwiek/zbicie.play).set_delay(arrival)
 
 # `path` is GameRules.move_path(): the bounce points on the way, then `cel`.
 func _przesun(figura, cel: Vector2i, path: Array[Vector2i] = []) -> void:

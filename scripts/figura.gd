@@ -62,6 +62,8 @@ var _model_sprite: Sprite3D
 var _slide_offset := Vector3.ZERO
 var _slide_lift := 0.0
 var _slide_duration := 0.0
+var _slide_length := 0.0
+var _slide_ease_power := 3.0 # TRANS_CUBIC / TRANS_QUAD with EASE_OUT
 var _slide_tween: Tween
 var _lev_offset := Vector3.ZERO
 var _lev_basis := Basis.IDENTITY
@@ -112,6 +114,8 @@ func animuj_przesuniecie(skad: Vector3, tile_size := 1.0, przez: Array[Vector3] 
 	, 0.0, 1.0, _slide_duration).set_trans(Tween.TRANS_CUBIC if przez.is_empty() else Tween.TRANS_QUAD)\
 		.set_ease(Tween.EASE_OUT)
 	_slide_tween.tween_callback(zakoncz_przesuniecie)
+	_slide_length = dlugosc
+	_slide_ease_power = 3.0 if przez.is_empty() else 2.0
 	_slide_offset = punkty[0]
 	_odswiez_transform()
 
@@ -132,6 +136,7 @@ func teleportuj(skad: Vector3, tile_size := 1.0, dym_u_celu := true) -> void:
 		Dym.spawn(get_parent(), position + _srodek_figury(tile_size), tile_size)
 	_slide_offset = skad + _slide_offset - position
 	_slide_duration = Dym.COVER_TIME
+	_slide_length = 0.0
 	_slide_tween = create_tween()
 	_slide_tween.tween_interval(Dym.COVER_TIME)
 	_slide_tween.tween_callback(zakoncz_przesuniecie)
@@ -151,19 +156,28 @@ func zakoncz_przesuniecie() -> void:
 	_slide_lift = 0.0
 	_odswiez_transform()
 
-# Zbita figura znika w kłębie dymu dopiero, gdy dojedzie do niej zbijająca.
-func zbij_wizualnie(opoznienie: float, tile_size := 1.0) -> void:
+# Zbita figura znika w kłębie dymu: dym wybucha po `dym_za` sekundach, a sama
+# figura znika pod nim po `znika_za`.
+func zbij_wizualnie(dym_za: float, znika_za: float, tile_size := 1.0) -> void:
 	var tween := create_tween()
-	tween.tween_interval(opoznienie)
+	tween.tween_interval(dym_za)
 	tween.tween_callback(func() -> void:
 		Dym.spawn(get_parent(), position + _slide_offset + _srodek_figury(tile_size), tile_size))
-	tween.tween_interval(Dym.COVER_TIME)
+	tween.tween_interval(maxf(znika_za - dym_za, 0.0))
 	tween.tween_callback(queue_free)
 
 func czas_do_konca_przesuniecia() -> float:
 	if _slide_tween == null or not _slide_tween.is_valid():
 		return 0.0
 	return maxf(_slide_duration - _slide_tween.get_total_elapsed_time(), 0.0)
+
+# Za ile sekund do celu zostanie mniej niż `odleglosc` drogi - odwrócona
+# krzywa EASE_OUT z animuj_przesuniecie(): pozostała droga = L * (1 - x)^p.
+func czas_do_zblizenia(odleglosc: float) -> float:
+	if czas_do_konca_przesuniecia() <= 0.0 or _slide_length <= odleglosc:
+		return 0.0
+	var x := 1.0 - pow(odleglosc / _slide_length, 1.0 / _slide_ease_power)
+	return maxf(x * _slide_duration - _slide_tween.get_total_elapsed_time(), 0.0)
 
 func promocja(typ_figury) -> void:
 	typ = typ_figury

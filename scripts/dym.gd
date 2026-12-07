@@ -4,8 +4,8 @@ extends RefCounted
 # Gęstnieje w ciągu COVER_TIME, więc podmiana figury pod nim w tym momencie
 # jest niewidoczna, potem się rozwiewa.
 const COVER_TIME := 0.09
-const LIFETIME := 0.6
-const PUFFS := 24
+const LIFETIME := 0.8
+const PUFFS := 32
 const COLOR := Color(0.86, 0.84, 0.82)
 
 static var _mesh: QuadMesh
@@ -19,7 +19,7 @@ static func spawn(parent: Node, at: Vector3, size := 1.0) -> void:
 	puffs.explosiveness = 1.0
 	puffs.local_coords = true
 	puffs.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	puffs.emission_sphere_radius = 0.32 * size
+	puffs.emission_sphere_radius = 0.45 * size
 	puffs.direction = Vector3.UP
 	puffs.spread = 180.0
 	puffs.initial_velocity_min = 0.25 * size
@@ -39,7 +39,7 @@ static func spawn(parent: Node, at: Vector3, size := 1.0) -> void:
 	var fade := Gradient.new()
 	fade.set_color(0, COLOR)
 	fade.set_color(1, Color(COLOR, 0.0))
-	fade.add_point(0.45, COLOR)
+	fade.add_point(0.5, COLOR)
 	puffs.color_ramp = fade
 	puffs.position = at
 	parent.add_child(puffs)
@@ -72,6 +72,6 @@ static func _puff_mesh() -> QuadMesh:
 	# be hidden by the very piece they are meant to hide.
 	material.no_depth_test = true
 	_mesh = QuadMesh.new()
-	_mesh.size = Vector2.ONE * 0.5
+	_mesh.size = Vector2.ONE * 0.7
 	_mesh.material = material
 	return _mesh
