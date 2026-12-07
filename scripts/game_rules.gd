@@ -293,6 +293,40 @@ static func _knight_swap_moves(board: Array[Vector2i], start: Vector2i, cards: D
 # that never finds anything to stop it on an irregular (holed) board.
 static func _bouncing_diagonal_moves(pieces: Array, board: Array[Vector2i], start: Vector2i, color: String, cards: Dictionary, duck: Vector2i) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
+	for route in _bouncing_routes(pieces, board, start, color, cards, duck):
+		result.append(route[route.size() - 1])
+	return result
+
+## The squares a piece really passes through on its way to `target`, for
+## animation: every square where its direction changes, ending at `target`.
+## A plain move is just [target]; a bouncing bishop adds each bounce point.
+static func move_path(pieces: Array, board: Array[Vector2i], index: int, target: Vector2i, cards: Dictionary = {}, duck: Vector2i = Vector2i(-99, -99)) -> Array[Vector2i]:
+	var direct: Array[Vector2i] = [target]
+	if index < 0 or index >= pieces.size():
+		return direct
+	var piece: Dictionary = pieces[index]
+	if str(piece["type"]) != "G" or not CardHooks.bishop_bounces(cards):
+		return direct
+	# The same square can be reachable along several bounce routes; show the shortest.
+	var best: Array[Vector2i] = direct
+	var best_steps := -1
+	for route in _bouncing_routes(pieces, board, _position(piece), str(piece["color"]), cards, duck):
+		if route[route.size() - 1] != target:
+			continue
+		var steps := 0
+		var from := _position(piece)
+		for square in route:
+			steps += maxi(absi(square.x - from.x), absi(square.y - from.y))
+			from = square
+		if best_steps == -1 or steps < best_steps:
+			best_steps = steps
+			best.assign(route)
+	return best
+
+# Each reachable square as a route: the bounce points on the way, then the
+# square itself.
+static func _bouncing_routes(pieces: Array, board: Array[Vector2i], start: Vector2i, color: String, cards: Dictionary, duck: Vector2i) -> Array:
+	var result: Array = []
 	if board.is_empty():
 		return result
 	var min_x := board[0].x
@@ -308,14 +342,20 @@ static func _bouncing_diagonal_moves(pieces: Array, board: Array[Vector2i], star
 	for start_dir in DIAGONAL:
 		var pos := start
 		var dir: Vector2i = start_dir
+		var bounces: Array[Vector2i] = []
 		var steps := 0
 		while steps < max_steps:
 			steps += 1
 			var next: Vector2i = pos + dir
+			var turned := false
 			if next.x < min_x or next.x > max_x:
 				dir.x = -dir.x
+				turned = true
 			if next.y < min_y or next.y > max_y:
 				dir.y = -dir.y
+				turned = true
+			if turned and pos != start:
+				bounces.append(pos)
 			next = pos + dir
 			if next.x < min_x or next.x > max_x or next.y < min_y or next.y > max_y:
 				break
@@ -326,10 +366,12 @@ static func _bouncing_diagonal_moves(pieces: Array, board: Array[Vector2i], star
 				var occ: Dictionary = pieces[occupant]
 				if CardHooks.is_piece_neutralized(cards, occ):
 					dir = -dir
+					if pos != start:
+						bounces.append(pos)
 					continue
 				if str(occ["color"]) != color:
-					result.append(next)
+					result.append(bounces + [next])
 				break
-			result.append(next)
+			result.append(bounces + [next])
 			pos = next
 	return result

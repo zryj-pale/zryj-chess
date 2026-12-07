@@ -44,6 +44,12 @@ static func run() -> TestSuite:
 	var unbounced := GameRules.pseudo_moves(bishop_pieces, board, 0, {})
 	t.check("bouncing_bishop: reaches more squares than a normal bishop",
 		bounced.size() > unbounced.size())
+	t.check("bouncing_bishop: path lists each bounce point, then the target",
+		GameRules.move_path(bishop_pieces, board, 0, Vector2i(4, 5), cards_bounce) == [Vector2i(1, 2), Vector2i(4, 5)])
+	t.check("bouncing_bishop: a square also reachable directly takes no detour",
+		GameRules.move_path(bishop_pieces, board, 0, Vector2i(6, 5), cards_bounce) == [Vector2i(6, 5)])
+	t.check("move_path: ordinary moves go straight to the target",
+		GameRules.move_path(bishop_pieces, board, 0, Vector2i(4, 3), {}) == [Vector2i(4, 3)])
 	var cards_bounce_and_indestructible := {"b": "bouncing_bishop", "c": "indestructible_pawns"}
 	var blocked_pieces := [
 		{"type": "G", "color": "b", "x": 1, "y": 1},

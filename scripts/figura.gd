@@ -51,7 +51,9 @@ const NAZWY = {
 const SLIDE_MIN_TIME := 0.16
 const SLIDE_TIME_PER_TILE := 0.045
 const SLIDE_MAX_TIME := 0.4
+const SLIDE_MAX_TIME_WITH_BOUNCES := 0.65
 const KNIGHT_HOP_HEIGHT := 0.6
+const Dym := preload("res://scripts/dym.gd")
 
 var _model_sprite: Sprite3D
 # Przesunięcie jest czysto wizualne: position (czytane przez logikę) jest już
@@ -63,7 +65,6 @@ var _slide_duration := 0.0
 var _slide_tween: Tween
 var _lev_offset := Vector3.ZERO
 var _lev_basis := Basis.IDENTITY
-var _skala := 1.0
 
 func _ready() -> void:
 	_posadz_modele()
@@ -80,50 +81,83 @@ func _odswiez_transform() -> void:
 	# Rotate around the foot, half a tile below the logical piece origin.
 	var pivot := Vector3(0, -PIECE_Y, 0)
 	var orientation := _lev_basis if model_dla(typ, kolor) != null else Basis.IDENTITY
-	orientation = orientation.scaled(Vector3.ONE * _skala)
 	var visual := _lev_offset + _slide_offset + Vector3(0, _slide_lift, 0)
 	($Zawartosc as Node3D).transform = Transform3D(orientation, visual + pivot - orientation * pivot)
 
 # Wywoływane PO ustawieniu position na nowym polu; `skad` to miejsce, w którym
-# figurę było widać przed ruchem. Ruch w trakcie trwającej animacji rusza z
-# miejsca, w którym figura akurat jest, więc nic nie przeskakuje.
-func animuj_przesuniecie(skad: Vector3, tile_size := 1.0) -> void:
-	if _slide_tween != null:
-		_slide_tween.kill()
-	_slide_offset = skad + _slide_offset - position
-	var tiles := _slide_offset.length() / tile_size
+# figurę było widać przed ruchem, a `przez` - punkty po drodze (np. odbicia
+# gońca), w tych samych współrzędnych co position. Ruch w trakcie trwającej
+# animacji rusza z miejsca, w którym figura akurat jest, więc nic nie przeskakuje.
+func animuj_przesuniecie(skad: Vector3, tile_size := 1.0, przez: Array[Vector3] = []) -> void:
+	var punkty: Array[Vector3] = [skad + _slide_offset - position]
+	for punkt in przez:
+		punkty.append(punkt - position)
+	punkty.append(Vector3.ZERO)
+	_przerwij_tween()
+	var dlugosc := 0.0
+	for i in range(1, punkty.size()):
+		dlugosc += punkty[i - 1].distance_to(punkty[i])
+	var tiles := dlugosc / tile_size
 	if tiles < 0.01:
 		zakoncz_przesuniecie()
 		return
-	var czas := clampf(SLIDE_MIN_TIME + tiles * SLIDE_TIME_PER_TILE, SLIDE_MIN_TIME, SLIDE_MAX_TIME)
-	_slide_duration = czas
-	var start := _slide_offset
+	var max_czas := SLIDE_MAX_TIME if przez.is_empty() else SLIDE_MAX_TIME_WITH_BOUNCES
+	_slide_duration = clampf(SLIDE_MIN_TIME + tiles * SLIDE_TIME_PER_TILE, SLIDE_MIN_TIME, max_czas)
 	var hop := KNIGHT_HOP_HEIGHT * tile_size if typ == "S" and tiles > 1.0 else 0.0
 	_slide_tween = create_tween()
 	_slide_tween.tween_method(func(t: float) -> void:
-		_slide_offset = start * (1.0 - t)
+		_slide_offset = _punkt_na_lamanej(punkty, t * dlugosc)
 		_slide_lift = sin(t * PI) * hop
 		_odswiez_transform()
-	, 0.0, 1.0, czas).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	, 0.0, 1.0, _slide_duration).set_trans(Tween.TRANS_CUBIC if przez.is_empty() else Tween.TRANS_QUAD)\
+		.set_ease(Tween.EASE_OUT)
+	_slide_tween.tween_callback(zakoncz_przesuniecie)
+	_slide_offset = punkty[0]
+	_odswiez_transform()
+
+static func _punkt_na_lamanej(punkty: Array[Vector3], droga: float) -> Vector3:
+	for i in range(1, punkty.size()):
+		var odcinek := punkty[i - 1].distance_to(punkty[i])
+		if droga <= odcinek and odcinek > 0.0:
+			return punkty[i - 1].lerp(punkty[i], droga / odcinek)
+		droga -= odcinek
+	return punkty[punkty.size() - 1]
+
+# Teleportacja (zamiana skoczkiem): figurę nadal widać w starym miejscu, aż
+# kłąb dymu ją zasłoni, a wtedy przeskakuje bez żadnego ruchu.
+func teleportuj(skad: Vector3, tile_size := 1.0, dym_u_celu := true) -> void:
+	_przerwij_tween()
+	Dym.spawn(get_parent(), skad + _slide_offset + _srodek_figury(tile_size), tile_size)
+	if dym_u_celu:
+		Dym.spawn(get_parent(), position + _srodek_figury(tile_size), tile_size)
+	_slide_offset = skad + _slide_offset - position
+	_slide_duration = Dym.COVER_TIME
+	_slide_tween = create_tween()
+	_slide_tween.tween_interval(Dym.COVER_TIME)
 	_slide_tween.tween_callback(zakoncz_przesuniecie)
 	_odswiez_transform()
 
-func zakoncz_przesuniecie() -> void:
+func _srodek_figury(tile_size: float) -> Vector3:
+	return _lev_offset + Vector3(0.0, -0.05 * tile_size, 0.0)
+
+func _przerwij_tween() -> void:
 	if _slide_tween != null:
 		_slide_tween.kill()
 		_slide_tween = null
+
+func zakoncz_przesuniecie() -> void:
+	_przerwij_tween()
 	_slide_offset = Vector3.ZERO
 	_slide_lift = 0.0
 	_odswiez_transform()
 
-# Zbita figura znika dopiero, gdy dojedzie do niej zbijająca.
-func zbij_wizualnie(opoznienie: float) -> void:
+# Zbita figura znika w kłębie dymu dopiero, gdy dojedzie do niej zbijająca.
+func zbij_wizualnie(opoznienie: float, tile_size := 1.0) -> void:
 	var tween := create_tween()
 	tween.tween_interval(opoznienie)
-	tween.tween_method(func(s: float) -> void:
-		_skala = s
-		_odswiez_transform()
-	, 1.0, 0.01, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tween.tween_callback(func() -> void:
+		Dym.spawn(get_parent(), position + _slide_offset + _srodek_figury(tile_size), tile_size))
+	tween.tween_interval(Dym.COVER_TIME)
 	tween.tween_callback(queue_free)
 
 func czas_do_konca_przesuniecia() -> float:

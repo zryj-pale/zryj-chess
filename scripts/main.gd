@@ -51,6 +51,8 @@ var hints: Array[MeshInstance3D] = []
 # this changes - not every frame.
 var _hint_key := ""
 var chwycona = null
+# Where a hand-dropped piece was released (Vector3), until its move consumes it.
+var _drop_visual = null
 var wybrana = null
 var poczatkowe_pole := Vector2i.ZERO
 var kolor_posuniecia := "b"
@@ -526,7 +528,10 @@ func stan_grab(pole: Vector2i, pressed: bool) -> void:
 			chwycona.position = hit + Vector3(0.0, PIECE_Y, 0.0)
 		return
 	# Restore before taking a rules snapshot; dragged pixels must never affect chess logic.
+	# The piece was already under the cursor, so it glides from there - to its
+	# new square, or back home after an illegal drop - not from its old square.
 	var drop: Vector3 = chwycona.position
+	_drop_visual = drop
 	chwycona.position = _piece_position(poczatkowe_pole)
 	if pole == poczatkowe_pole:
 		wybrana = chwycona
@@ -539,10 +544,9 @@ func stan_grab(pole: Vector2i, pressed: bool) -> void:
 		wybrana = null
 		if not duck_pending and not promotion_pending:
 			stan = Stany.IDLE
-	# The piece was already under the cursor, so it glides from there - to its
-	# new square, or back home after an illegal drop - not from its old square.
-	chwycona.zakoncz_przesuniecie()
-	chwycona.animuj_przesuniecie(drop, TILE_SIZE_3D)
+	if _drop_visual != null:
+		chwycona.animuj_przesuniecie(drop, TILE_SIZE_3D)
+		_drop_visual = null
 	chwycona = null
 
 func stan_select(pole: Vector2i, pressed: bool) -> void:
@@ -638,12 +642,20 @@ func _apply_move(figura, cel: Vector2i) -> void:
 	var is_swap := occupant != null and CardHooks.piece_swaps_on_contact(active_cards, mover_piece)
 	var rook_figure = stoi_figura(castle["rook_from"]) if not castle.is_empty() else null
 	var start := pozycja(figura)
-	_przesun(figura, cel)
 	if is_swap:
 		# knight_swap: the occupant (friend or foe, even a color's last
-		# king) trades places instead of being captured.
-		_przesun(occupant, start)
-	elif occupant:
+		# king) trades places instead of being captured - by teleporting in a
+		# puff of smoke rather than walking through each other. A knight
+		# dropped by hand is already in place, so only the occupant vanishes.
+		var dropped: bool = figura == chwycona and _drop_visual != null
+		if dropped:
+			_przesun(figura, cel)
+		else:
+			_teleportuj(figura, cel, false)
+		_teleportuj(occupant, start, dropped)
+	else:
+		_przesun(figura, cel, GameRules.move_path(pieces_before, dostepne_pola, mover_index, cel, active_cards, duck_position))
+	if occupant and not is_swap:
 		zbicie(occupant, figura.czas_do_konca_przesuniecia())
 	if rook_figure:
 		_przesun(rook_figure, castle["rook_to"])
@@ -845,13 +857,27 @@ func zbicie(figura, delay := 0.0) -> void:
 		figura.queue_free()
 		$dzwiek/zbicie.play()
 		return
-	figura.zbij_wizualnie(delay)
+	figura.zbij_wizualnie(delay, TILE_SIZE_3D)
 	create_tween().tween_callback($dzwiek/zbicie.play).set_delay(delay)
 
-func _przesun(figura, cel: Vector2i) -> void:
+# `path` is GameRules.move_path(): the bounce points on the way, then `cel`.
+func _przesun(figura, cel: Vector2i, path: Array[Vector2i] = []) -> void:
+	var skad: Vector3 = figura.position
+	var przez: Array[Vector3] = []
+	if figura == chwycona and _drop_visual != null:
+		# Dropped by hand: it was carried there, so it skips the route.
+		skad = _drop_visual
+		_drop_visual = null
+	else:
+		for pole in path.slice(0, path.size() - 1):
+			przez.append(_piece_position(pole))
+	figura.position = _piece_position(cel)
+	figura.animuj_przesuniecie(skad, TILE_SIZE_3D, przez)
+
+func _teleportuj(figura, cel: Vector2i, smoke_at_target: bool) -> void:
 	var skad: Vector3 = figura.position
 	figura.position = _piece_position(cel)
-	figura.animuj_przesuniecie(skad, TILE_SIZE_3D)
+	figura.teleportuj(skad, TILE_SIZE_3D, smoke_at_target)
 
 func generacja_pol(rozmiar: int) -> void:
 	for x in range(1, rozmiar + 1):
