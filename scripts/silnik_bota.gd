@@ -1,0 +1,301 @@
+class_name SilnikBota
+extends RefCounted
+
+# Silnik bossów: przeszukiwanie alpha-beta prosto na GameRules. Ruchy, ich
+# legalność i wykonanie (GameRules.pseudo_moves / move_result) oraz koniec
+# gry (CardHooks) pochodzą z tych samych funkcji, którymi gra sędziuje ludzi,
+# więc każda nowa karta w regułach od razu działa też dla bota.
+#
+# Stan gry to słownik:
+#   {"pieces": Array (jak GameRules), "board": Array[Vector2i],
+#    "cards": Dictionary, "duck": Vector2i, "turn": "b" | "c"}
+# Bot nie dokłada pól ani nie wybija dziur - gra tylko ruchem figur, promocją
+# i kaczką - ale poprawnie gra na planszy, którą zmienili ludzie.
+
+const WIN := 100000
+const NO_DUCK := Vector2i(-99, -99)
+const PIECE_VALUES := {"P": 100, "S": 300, "G": 320, "W": 500, "H": 900, "K": 350}
+const PROMOTIONS := ["H", "S"]
+const QUIESCENCE_DEPTH := 4
+
+## czas_ms: ile bot myśli; max_glebokosc: ile półruchów naprzód najwyżej;
+## losowosc: w setnych piona - ruchy aż tyle gorsze od najlepszego też
+## wchodzą w grę, żeby boss nie grał zawsze identycznie.
+const DOMYSLNA_OSOBOWOSC := {"czas_ms": 1200, "max_glebokosc": 5, "losowosc": 12.0}
+
+var _board: Array[Vector2i] = []
+var _cards: Dictionary = {}
+var _center := Vector2.ZERO
+var _deadline := 0
+var _aborted := false
+var _may_abort := false
+var _root_eval := 0
+var _nodes := 0
+var _rng := RandomNumberGenerator.new()
+
+## Zwraca {"from", "to", "promote", "duck", "score", "depth", "nodes"}
+## albo {} gdy strona na ruchu nie ma legalnego ruchu.
+static func wybierz_ruch(state: Dictionary, osobowosc: Dictionary = {}) -> Dictionary:
+	return new()._wybierz(state, osobowosc)
+
+func _wybierz(state: Dictionary, osobowosc: Dictionary) -> Dictionary:
+	var cfg := DOMYSLNA_OSOBOWOSC.duplicate()
+	cfg.merge(osobowosc, true)
+	_board.assign(state["board"])
+	_cards = state["cards"]
+	for square in _board:
+		_center += Vector2(square)
+	_center /= maxf(1.0, _board.size())
+	_rng.randomize()
+	var pieces: Array = state["pieces"]
+	var duck: Vector2i = state.get("duck", NO_DUCK)
+	var color := str(state["turn"])
+	var root := _moves(pieces, duck, color, false)
+	if root.is_empty():
+		return {}
+	_root_eval = _evaluate(pieces, color)
+	for move in root:
+		move["color"] = color
+	var margin := float(cfg["losowosc"]) * 2.0 + 1.0
+	_deadline = Time.get_ticks_msec() + int(cfg["czas_ms"])
+	var scores: Array = []
+	var depth_done := 0
+	for depth in range(1, int(cfg["max_glebokosc"]) + 1):
+		# Depth 1 always finishes, however short the budget, so there is a move.
+		_may_abort = depth > 1
+		var depth_scores: Array = []
+		var best := -WIN * 2
+		for move in root:
+			var alpha := maxi(best - int(margin), -WIN * 2)
+			var score := _score_move(move, duck, color, depth, alpha, WIN * 2, 0)
+			if _aborted:
+				break
+			depth_scores.append(score)
+			best = maxi(best, score)
+		if _aborted:
+			break
+		scores = depth_scores
+		depth_done = depth
+		# Best-first ordering makes the next, deeper pass prune much more.
+		var order := range(root.size())
+		order.sort_custom(func(a, b): return scores[a] > scores[b])
+		var sorted_root: Array = []
+		var sorted_scores: Array = []
+		for i in order:
+			sorted_root.append(root[i])
+			sorted_scores.append(scores[i])
+		root = sorted_root
+		scores = sorted_scores
+		if scores[0] >= WIN - 100:
+			break
+	var chosen := _pick_with_noise(root, scores, float(cfg["losowosc"]))
+	var move: Dictionary = root[chosen]
+	var after := _after_move(move["result"], duck, color, true)
+	return {
+		"from": move["from"],
+		"to": move["to"],
+		"promote": move["promote"],
+		"duck": after["duck"] if CardHooks.needs_extra_step_after_move(_cards) else NO_DUCK,
+		"score": scores[chosen],
+		"depth": depth_done,
+		"nodes": _nodes,
+	}
+
+func _pick_with_noise(root: Array, scores: Array, noise: float) -> int:
+	var best := 0
+	if absi(scores[0]) >= WIN - 100:
+		return best
+	var best_value := -INF
+	for i in root.size():
+		if scores[i] < scores[0] - noise * 2.0:
+			break
+		# Equal search scores often just mean "this gain can wait a move" -
+		# then take it now, before the horizon lets it slip away for good.
+		var gained_now: float = (_evaluate(root[i]["result"], str(root[i]["color"])) - _root_eval) / 20.0
+		var value: float = scores[i] + gained_now + _rng.randf_range(-noise, noise)
+		if value > best_value:
+			best_value = value
+			best = i
+	return best
+
+# Score of `move` (made by `color`) from `color`'s point of view.
+func _score_move(move: Dictionary, duck: Vector2i, color: String, depth: int, alpha: int, beta: int, ply: int) -> int:
+	var after := _after_move(move["result"], duck, color, false)
+	if after.has("terminal"):
+		return _terminal_score(int(after["terminal"]), ply)
+	return -_search(move["result"], after["duck"], GameRules.other_color(color), depth - 1, -beta, -alpha, ply + 1)
+
+func _terminal_score(outcome: int, ply: int) -> int:
+	# outcome: 1 the mover won, -1 the mover lost, 0 draw. Sooner wins score higher.
+	if outcome > 0:
+		return WIN - ply
+	if outcome < 0:
+		return -WIN + ply
+	return 0
+
+func _search(pieces: Array, duck: Vector2i, color: String, depth: int, alpha: int, beta: int, ply: int) -> int:
+	_nodes += 1
+	if _may_abort and _nodes & 255 == 0 and Time.get_ticks_msec() > _deadline:
+		_aborted = true
+	if _aborted:
+		return 0
+	if depth <= 0:
+		return _quiesce(pieces, duck, color, alpha, beta, ply, QUIESCENCE_DEPTH)
+	var moves := _moves(pieces, duck, color, false)
+	if moves.is_empty():
+		return _no_moves_score(pieces, duck, color, ply)
+	var best := -WIN * 2
+	for move in moves:
+		var score := _score_move(move, duck, color, depth, alpha, beta, ply)
+		if _aborted:
+			return 0
+		if score > best:
+			best = score
+		if score > alpha:
+			alpha = score
+		if alpha >= beta:
+			break
+	return best
+
+# Only captures (and promotions) past the horizon, so the search never stops
+# in the middle of an exchange and misjudges a hanging piece.
+func _quiesce(pieces: Array, duck: Vector2i, color: String, alpha: int, beta: int, ply: int, left: int) -> int:
+	_nodes += 1
+	var stand_pat := _evaluate(pieces, color)
+	if stand_pat >= beta or left <= 0:
+		return stand_pat
+	alpha = maxi(alpha, stand_pat)
+	for move in _moves(pieces, duck, color, true):
+		var after := _after_move(move["result"], duck, color, false)
+		var score: int
+		if after.has("terminal"):
+			score = _terminal_score(int(after["terminal"]), ply)
+		else:
+			score = -_quiesce(move["result"], after["duck"], GameRules.other_color(color), -beta, -alpha, ply + 1, left - 1)
+		if score >= beta:
+			return score
+		alpha = maxi(alpha, score)
+	return alpha
+
+func _no_moves_score(pieces: Array, duck: Vector2i, color: String, ply: int) -> int:
+	# `color` is to move and cannot: checkmated, or stalemated (pat_win may
+	# hand that win to either side).
+	if GameRules.is_in_check(pieces, _board, color, _cards, duck):
+		return -WIN + ply
+	var winner := CardHooks.stalemate_winner(_cards, color)
+	if winner.is_empty():
+		return 0
+	return WIN - ply if winner == color else -WIN + ply
+
+# What main.gd does once a move has landed: card win conditions, the duck,
+# and the bare-kings draw. Mate and stalemate show up as "no moves" at the
+# next node instead.
+func _after_move(pieces: Array, duck: Vector2i, mover: String, careful_duck: bool) -> Dictionary:
+	var winner := CardHooks.win_condition_winner(_cards, pieces, _board, mover)
+	if not winner.is_empty():
+		return {"terminal": 1 if winner == mover else -1, "duck": duck}
+	if CardHooks.needs_extra_step_after_move(_cards):
+		duck = _place_duck(pieces, duck, mover, careful_duck)
+	if GameRules.is_dead_position(pieces):
+		return {"terminal": 0, "duck": duck}
+	return {"duck": duck}
+
+# duck_chess: the duck goes on an empty square other than its current one,
+# never leaving the mover's own king in check. Inside the search it simply
+# crowds the enemy's last king; for the move actually played it picks the
+# square that leaves the opponent the fewest legal moves.
+func _place_duck(pieces: Array, duck: Vector2i, mover: String, careful: bool) -> Vector2i:
+	var opponent := GameRules.other_color(mover)
+	var enemy_king := _last_king(pieces, opponent)
+	var best := duck
+	var best_value := INF
+	for square in _board:
+		if square == duck or GameRules.piece_index_at(pieces, square) != -1:
+			continue
+		if GameRules.is_in_check(pieces, _board, mover, _cards, square):
+			continue
+		var value: float
+		if careful:
+			value = _moves(pieces, square, opponent, false).size()
+		elif enemy_king != NO_DUCK:
+			value = Vector2(square - enemy_king).length()
+		else:
+			value = Vector2(square).distance_to(_center)
+		if value < best_value:
+			best_value = value
+			best = square
+	return best
+
+func _last_king(pieces: Array, color: String) -> Vector2i:
+	if GameRules.king_count(pieces, color) != 1:
+		return NO_DUCK
+	for piece in pieces:
+		if str(piece["type"]) == "K" and str(piece["color"]) == color:
+			return Vector2i(int(piece["x"]), int(piece["y"]))
+	return NO_DUCK
+
+# Every legal move of `color` (or just captures and promotions), best guesses
+# first: big captures by small pieces, then promotions.
+func _moves(pieces: Array, duck: Vector2i, color: String, noisy_only: bool) -> Array:
+	var moves: Array = []
+	var edge := GameRules.edge_row(_board, color) if not _board.is_empty() else 0
+	for index in pieces.size():
+		var piece: Dictionary = pieces[index]
+		if str(piece["color"]) != color:
+			continue
+		var type := str(piece["type"])
+		var from := Vector2i(int(piece["x"]), int(piece["y"]))
+		var swaps := CardHooks.piece_swaps_on_contact(_cards, piece)
+		for target in GameRules.pseudo_moves(pieces, _board, index, _cards, duck):
+			var victim := GameRules.piece_index_at(pieces, target)
+			var captured := 0
+			if victim != -1 and not swaps and str(pieces[victim]["color"]) != color:
+				captured = int(PIECE_VALUES.get(str(pieces[victim]["type"]), 100))
+			var promotes := type == "P" and target.y == edge
+			if noisy_only and captured == 0 and not promotes:
+				continue
+			var result := GameRules.move_result(pieces, _board, index, target, _cards, duck)
+			if result.is_empty():
+				continue
+			var order := captured * 10 - int(PIECE_VALUES.get(type, 100)) / 10 if captured > 0 else -10000
+			if promotes:
+				for promotion in PROMOTIONS:
+					var promoted: Array = result if promotion == PROMOTIONS[0] else result.duplicate(true)
+					promoted[GameRules.piece_index_at(promoted, target)]["type"] = promotion
+					moves.append({"from": from, "to": target, "promote": promotion, "result": promoted,
+						"order": order + int(PIECE_VALUES[promotion]) * 5})
+			else:
+				moves.append({"from": from, "to": target, "promote": "", "result": result, "order": order})
+	moves.sort_custom(func(a, b): return a["order"] > b["order"])
+	return moves
+
+# Static evaluation from `color`'s point of view, in hundredths of a pawn.
+func _evaluate(pieces: Array, color: String) -> int:
+	var score := 0
+	var king_counts := {"b": GameRules.king_count(pieces, "b"), "c": GameRules.king_count(pieces, "c")}
+	for piece in pieces:
+		var side := str(piece["color"])
+		var type := str(piece["type"])
+		var square := Vector2(int(piece["x"]), int(piece["y"]))
+		var value := 0
+		if CardHooks.is_piece_neutralized(_cards, piece):
+			value = 0
+		elif type == "K":
+			# The last king is the game itself (mate is scored separately);
+			# spare kings are ordinary, capturable material.
+			value = int(PIECE_VALUES["K"]) if int(king_counts[side]) > 1 else 0
+			if CardRegistry.has(_cards, side, "racing_kings"):
+				value += _rows_towards_edge(square, side) * 70
+		else:
+			value = int(PIECE_VALUES.get(type, 100))
+			if type == "P":
+				value += _rows_towards_edge(square, side) * 10
+			elif type == "S" or type == "G":
+				value -= int(square.distance_to(_center) * 8.0)
+		score += value if side == color else -value
+	return score
+
+func _rows_towards_edge(square: Vector2, side: String) -> int:
+	var edge := GameRules.edge_row(_board, side)
+	var far := GameRules.edge_row(_board, GameRules.other_color(side))
+	return absi(far - edge) - absi(edge - int(square.y))

@@ -92,6 +92,12 @@ var sandbox_rules := false
 var sandbox_piece := ""
 var sandbox_color := "b"
 var sandbox_ui: CanvasLayer
+# Local versus only: the colour a boss (SilnikBota) plays, "" for none. It
+# thinks on its own thread and then plays through the same ruch()/promotion/
+# duck paths a human does, so animations, sounds and game-end checks match.
+var bot_color := ""
+var bot_osobowosc := {}
+var _bot_thread: Thread
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not sandbox or Ustawienia.is_open() or promotion_pending or sandbox_ui.blocks_board():
@@ -330,15 +336,19 @@ func _show_loadout_picker() -> void:
 	var black_buttons: Array[Button] = []
 	vbox.add_child(_build_loadout_row("Białe:", white_buttons, 0))
 	vbox.add_child(_build_loadout_row("Czarne:", black_buttons, 1))
+	var boss_toggle := CheckBox.new()
+	boss_toggle.text = "Czarnymi gra boss (bot)"
+	vbox.add_child(boss_toggle)
 	var start_button := Button.new()
 	start_button.text = "Rozpocznij mecz"
 	start_button.pressed.connect(func():
+		bot_color = "c" if boss_toggle.button_pressed else ""
 		picker.queue_free()
 		_begin_local_match(white_loadout_choice, black_loadout_choice)
 	)
 	vbox.add_child(start_button)
 	add_child(picker)
-	_center_screen_control(picker, Vector2(340, 190))
+	_center_screen_control(picker, Vector2(340, 225))
 
 func _build_loadout_row(label_text: String, buttons_out: Array[Button], which: int) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -454,6 +464,11 @@ func _process(_delta: float) -> void:
 		_cancel_grab()
 		_prev_mouse_pressed = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 		return
+	if not bot_color.is_empty() and kolor_posuniecia == bot_color:
+		_drive_bot()
+		_prev_mouse_pressed = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		_update_hints()
+		return
 	var pole := _pole_pod_myszka()
 	var pressed := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	match stan:
@@ -465,6 +480,40 @@ func _process(_delta: float) -> void:
 		Stany.HOLE_PLACEMENT: stan_hole_placement(pole, pressed)
 	_prev_mouse_pressed = pressed
 	_update_hints()
+
+func _drive_bot() -> void:
+	if _bot_thread == null:
+		var state := {
+			"pieces": _rules_pieces(),
+			"board": dostepne_pola.duplicate(),
+			"cards": active_cards.duplicate(true),
+			"duck": duck_position,
+			"turn": kolor_posuniecia,
+		}
+		_bot_thread = Thread.new()
+		_bot_thread.start(SilnikBota.wybierz_ruch.bind(state, bot_osobowosc))
+	elif not _bot_thread.is_alive():
+		var move: Dictionary = _bot_thread.wait_to_finish()
+		_bot_thread = null
+		_play_bot_move(move)
+
+func _play_bot_move(move: Dictionary) -> void:
+	# A side without moves has already been declared mated/stalemated.
+	if move.is_empty():
+		return
+	var figura = stoi_figura(move["from"])
+	if figura == null or not ruch(figura, move["to"]):
+		push_error("Bot chose a move the rules reject: %s" % move)
+		return
+	if promotion_pending:
+		_on_promotion_chosen(str(move["promote"]) if str(move["promote"]) != "" else "H")
+	if duck_pending:
+		_apply_duck(move["duck"])
+		_finish_after_move(kolor_posuniecia)
+
+func _exit_tree() -> void:
+	if _bot_thread != null:
+		_bot_thread.wait_to_finish()
 
 func _cancel_grab() -> void:
 	if chwycona:
@@ -677,6 +726,8 @@ func _begin_promotion(figura, mover: String) -> void:
 		# Their own turn hasn't ended yet, so our existing turn-based input
 		# checks already keep us from touching the board meanwhile.
 		return
+	if figura.kolor == bot_color:
+		return # _play_bot_move() picks the piece itself
 	stan = Stany.PROMOTION
 	promotion_picker.visible = true
 
@@ -849,6 +900,7 @@ func dodaj(typ: String, kolor: String, pole: Vector2i) -> void:
 	var figura = preload("res://scenes/figura.tscn").instantiate()
 	figura.typ = typ
 	figura.kolor = kolor
+	figura.blueprint = kolor == bot_color
 	board_root.add_child(figura)
 	figury.append(figura)
 	figura.position = _piece_position(pole)

@@ -37,16 +37,57 @@ static func is_in_check(pieces: Array, board: Array[Vector2i], color: String, ca
 			king_pos = _position(piece)
 			break
 	for piece in pieces:
-		if str(piece["color"]) != color and king_pos in attack_squares(pieces, board, piece, cards, duck):
+		if str(piece["color"]) != color and _attacks_square(pieces, board, piece, king_pos, cards, duck):
 			return true
 	return false
+
+# Same answer as `target in attack_squares(...)`, but only walks the one ray
+# or offset that could reach `target` instead of generating every move. The
+# bot asks this for nearly every node it searches.
+static func _attacks_square(pieces: Array, board: Array[Vector2i], piece: Dictionary, target: Vector2i, cards: Dictionary, duck: Vector2i) -> bool:
+	if CardHooks.is_piece_neutralized(cards, piece) or CardHooks.piece_gives_no_check(cards, piece):
+		return false
+	if not target in board or CardHooks.is_square_blocked(cards, target, duck):
+		return false
+	var from := _position(piece)
+	var delta := target - from
+	var type := str(piece["type"])
+	match type:
+		"P":
+			var direction := -1 if str(piece["color"]) == WHITE else 1
+			return delta.y == direction and absi(delta.x) == 1
+		"S":
+			return delta in KNIGHT
+		"K":
+			return delta != Vector2i.ZERO and absi(delta.x) <= 1 and absi(delta.y) <= 1
+		"G":
+			if CardHooks.bishop_bounces(cards):
+				return target in attack_squares(pieces, board, piece, cards, duck)
+			return absi(delta.x) == absi(delta.y) and _ray_clear(pieces, board, from, target, cards, duck)
+		"W":
+			return (delta.x == 0) != (delta.y == 0) and _ray_clear(pieces, board, from, target, cards, duck)
+		"H":
+			var aligned := (delta.x == 0) != (delta.y == 0) or (delta != Vector2i.ZERO and absi(delta.x) == absi(delta.y))
+			return aligned and _ray_clear(pieces, board, from, target, cards, duck)
+	return target in attack_squares(pieces, board, piece, cards, duck)
+
+# Every square strictly between `from` and `target` is on the board, unblocked
+# and empty - exactly what _line_moves() requires to keep sliding.
+static func _ray_clear(pieces: Array, board: Array[Vector2i], from: Vector2i, target: Vector2i, cards: Dictionary, duck: Vector2i) -> bool:
+	var step := Vector2i(signi(target.x - from.x), signi(target.y - from.y))
+	var square := from + step
+	while square != target:
+		if not square in board or CardHooks.is_square_blocked(cards, square, duck) or piece_index_at(pieces, square) != -1:
+			return false
+		square += step
+	return true
 
 static func legal_moves(pieces: Array, board: Array[Vector2i], index: int, cards: Dictionary = {}, duck: Vector2i = Vector2i(-99, -99)) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	if index < 0 or index >= pieces.size():
 		return result
 	for target in pseudo_moves(pieces, board, index, cards, duck):
-		if is_legal_move(pieces, board, index, target, cards, duck):
+		if not move_result(pieces, board, index, target, cards, duck).is_empty():
 			result.append(target)
 	return result
 
@@ -59,16 +100,26 @@ static func has_legal_move(pieces: Array, board: Array[Vector2i], color: String,
 static func is_legal_move(pieces: Array, board: Array[Vector2i], index: int, target: Vector2i, cards: Dictionary = {}, duck: Vector2i = Vector2i(-99, -99)) -> bool:
 	if index < 0 or index >= pieces.size() or not target in pseudo_moves(pieces, board, index, cards, duck):
 		return false
+	return not move_result(pieces, board, index, target, cards, duck).is_empty()
+
+## The pieces after the piece at `index` moves to `target` (a pseudo-move:
+## pass only targets from pseudo_moves()), as a new array - castling moves the
+## rook too, knight_swap trades places, anything else captures. Returns [] when
+## the move is illegal: a forbidden capture, or it leaves the mover in check.
+## This is the one place a move is applied, for the rules and the bot alike.
+## Promotion is not applied here; the moved piece keeps its type.
+static func move_result(pieces: Array, board: Array[Vector2i], index: int, target: Vector2i, cards: Dictionary = {}, duck: Vector2i = Vector2i(-99, -99)) -> Array:
 	var moving: Dictionary = pieces[index]
+	var color := str(moving["color"])
+	var simulated: Array = pieces.duplicate(true)
 	var castle := find_castle_move(cards, pieces, board, index, target, duck)
 	if not castle.is_empty():
-		var simulated: Array = pieces.duplicate(true)
 		simulated[index]["x"] = target.x
 		simulated[index]["y"] = target.y
 		var rook_index := piece_index_at(simulated, castle["rook_from"])
 		simulated[rook_index]["x"] = castle["rook_to"].x
 		simulated[rook_index]["y"] = castle["rook_to"].y
-		return not is_in_check(simulated, board, str(moving["color"]), cards, duck)
+		return [] if is_in_check(simulated, board, color, cards, duck) else simulated
 	var occupant_index := piece_index_at(pieces, target)
 	if occupant_index != -1:
 		var occupant: Dictionary = pieces[occupant_index]
@@ -76,27 +127,24 @@ static func is_legal_move(pieces: Array, board: Array[Vector2i], index: int, tar
 			# Trade places instead of capturing - still illegal if it would
 			# leave the mover's own king in check.
 			var start := _position(moving)
-			var simulated: Array = pieces.duplicate(true)
 			simulated[index]["x"] = target.x
 			simulated[index]["y"] = target.y
 			simulated[occupant_index]["x"] = start.x
 			simulated[occupant_index]["y"] = start.y
-			return not is_in_check(simulated, board, str(moving["color"]), cards, duck)
-		if str(occupant["color"]) == str(moving["color"]):
-			return false
+			return [] if is_in_check(simulated, board, color, cards, duck) else simulated
+		if str(occupant["color"]) == color:
+			return []
 		if CardHooks.is_piece_neutralized(cards, occupant):
-			return false
+			return []
 		# The last king is never captured; additional kings are ordinary pieces.
 		if str(occupant["type"]) == "K" and king_count(pieces, str(occupant["color"])) <= 1:
-			return false
-	var simulated: Array = pieces.duplicate(true)
-	if occupant_index != -1:
+			return []
 		simulated.remove_at(occupant_index)
 		if occupant_index < index:
 			index -= 1
 	simulated[index]["x"] = target.x
 	simulated[index]["y"] = target.y
-	return not is_in_check(simulated, board, str(moving["color"]), cards, duck)
+	return [] if is_in_check(simulated, board, color, cards, duck) else simulated
 
 ## Is `target` one of the king at `index`'s castling destinations right now
 ## (castling card)? Returns {} if not, else {"rook_from", "rook_to"} so the

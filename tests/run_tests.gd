@@ -16,6 +16,7 @@ func _init() -> void:
 		TestResolveStartPosition.run(),
 		TestCards.run(),
 		TestNewCards.run(),
+		TestEngine.run(),
 	]
 
 	var total_passed := 0
