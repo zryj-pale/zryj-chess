@@ -514,6 +514,7 @@ func stan_idle(pole: Vector2i, pressed: bool) -> void:
 func _begin_grab(figura) -> void:
 	if sandbox:
 		kolor_posuniecia = figura.kolor
+	figura.zakoncz_przesuniecie()
 	chwycona = figura
 	poczatkowe_pole = pozycja(figura)
 	stan = Stany.GRAB
@@ -525,6 +526,7 @@ func stan_grab(pole: Vector2i, pressed: bool) -> void:
 			chwycona.position = hit + Vector3(0.0, PIECE_Y, 0.0)
 		return
 	# Restore before taking a rules snapshot; dragged pixels must never affect chess logic.
+	var drop: Vector3 = chwycona.position
 	chwycona.position = _piece_position(poczatkowe_pole)
 	if pole == poczatkowe_pole:
 		wybrana = chwycona
@@ -537,6 +539,10 @@ func stan_grab(pole: Vector2i, pressed: bool) -> void:
 		wybrana = null
 		if not duck_pending and not promotion_pending:
 			stan = Stany.IDLE
+	# The piece was already under the cursor, so it glides from there - to its
+	# new square, or back home after an illegal drop - not from its old square.
+	chwycona.zakoncz_przesuniecie()
+	chwycona.animuj_przesuniecie(drop, TILE_SIZE_3D)
 	chwycona = null
 
 func stan_select(pole: Vector2i, pressed: bool) -> void:
@@ -603,9 +609,9 @@ func ruch(figura, cel: Vector2i, from_network := false) -> bool:
 			_apply_move(figura, cel)
 		else:
 			var occupant = stoi_figura(cel)
+			_przesun(figura, cel)
 			if occupant:
-				zbicie(occupant)
-			figura.position = _piece_position(cel)
+				zbicie(occupant, figura.czas_do_konca_przesuniecia())
 			_refresh_match_tint()
 		return true
 	if not figura or game_finished or duck_pending or figura.kolor != kolor_posuniecia:
@@ -630,17 +636,17 @@ func _apply_move(figura, cel: Vector2i) -> void:
 	var castle := GameRules.find_castle_move(active_cards, pieces_before, dostepne_pola, mover_index, cel, duck_position)
 	var occupant = stoi_figura(cel)
 	var is_swap := occupant != null and CardHooks.piece_swaps_on_contact(active_cards, mover_piece)
+	var rook_figure = stoi_figura(castle["rook_from"]) if not castle.is_empty() else null
+	var start := pozycja(figura)
+	_przesun(figura, cel)
 	if is_swap:
 		# knight_swap: the occupant (friend or foe, even a color's last
 		# king) trades places instead of being captured.
-		occupant.position = _piece_position(pozycja(figura))
+		_przesun(occupant, start)
 	elif occupant:
-		zbicie(occupant)
-	figura.position = _piece_position(cel)
-	if not castle.is_empty():
-		var rook_figure = stoi_figura(castle["rook_from"])
-		if rook_figure:
-			rook_figure.position = _piece_position(castle["rook_to"])
+		zbicie(occupant, figura.czas_do_konca_przesuniecia())
+	if rook_figure:
+		_przesun(rook_figure, castle["rook_to"])
 	var mover := kolor_posuniecia
 	if moze_promowac(figura):
 		_begin_promotion(figura, mover)
@@ -831,10 +837,21 @@ func dodaj(typ: String, kolor: String, pole: Vector2i) -> void:
 	figury.append(figura)
 	figura.position = _piece_position(pole)
 
-func zbicie(figura) -> void:
+# Logically the piece is gone at once; visually it waits for the capturer to
+# arrive, so the opponent can already answer while the capture still plays.
+func zbicie(figura, delay := 0.0) -> void:
 	figury.erase(figura)
-	figura.queue_free()
-	$dzwiek/zbicie.play()
+	if delay <= 0.0:
+		figura.queue_free()
+		$dzwiek/zbicie.play()
+		return
+	figura.zbij_wizualnie(delay)
+	create_tween().tween_callback($dzwiek/zbicie.play).set_delay(delay)
+
+func _przesun(figura, cel: Vector2i) -> void:
+	var skad: Vector3 = figura.position
+	figura.position = _piece_position(cel)
+	figura.animuj_przesuniecie(skad, TILE_SIZE_3D)
 
 func generacja_pol(rozmiar: int) -> void:
 	for x in range(1, rozmiar + 1):

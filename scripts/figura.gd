@@ -48,7 +48,22 @@ const NAZWY = {
 	"Kc":"c_krol"
 	}
 
+const SLIDE_MIN_TIME := 0.16
+const SLIDE_TIME_PER_TILE := 0.045
+const SLIDE_MAX_TIME := 0.4
+const KNIGHT_HOP_HEIGHT := 0.6
+
 var _model_sprite: Sprite3D
+# Przesunięcie jest czysto wizualne: position (czytane przez logikę) jest już
+# na polu docelowym, a zawartość dogania je od starego miejsca. Dzięki temu
+# animacja nigdy nie blokuje tury - kolejny ruch można wykonać od razu.
+var _slide_offset := Vector3.ZERO
+var _slide_lift := 0.0
+var _slide_duration := 0.0
+var _slide_tween: Tween
+var _lev_offset := Vector3.ZERO
+var _lev_basis := Basis.IDENTITY
+var _skala := 1.0
 
 func _ready() -> void:
 	_posadz_modele()
@@ -57,10 +72,64 @@ func _ready() -> void:
 # Pozycja figury jest tym, co czyta logika szachowa, więc dryf płyty nie może jej
 # ruszać - dlatego przesuwa się tylko zawartość.
 func ustaw_lewitacje(offset: Vector3, tile_basis := Basis.IDENTITY) -> void:
+	_lev_offset = offset
+	_lev_basis = tile_basis
+	_odswiez_transform()
+
+func _odswiez_transform() -> void:
 	# Rotate around the foot, half a tile below the logical piece origin.
 	var pivot := Vector3(0, -PIECE_Y, 0)
-	var orientation := tile_basis if model_dla(typ, kolor) != null else Basis.IDENTITY
-	($Zawartosc as Node3D).transform = Transform3D(orientation, offset + pivot - orientation * pivot)
+	var orientation := _lev_basis if model_dla(typ, kolor) != null else Basis.IDENTITY
+	orientation = orientation.scaled(Vector3.ONE * _skala)
+	var visual := _lev_offset + _slide_offset + Vector3(0, _slide_lift, 0)
+	($Zawartosc as Node3D).transform = Transform3D(orientation, visual + pivot - orientation * pivot)
+
+# Wywoływane PO ustawieniu position na nowym polu; `skad` to miejsce, w którym
+# figurę było widać przed ruchem. Ruch w trakcie trwającej animacji rusza z
+# miejsca, w którym figura akurat jest, więc nic nie przeskakuje.
+func animuj_przesuniecie(skad: Vector3, tile_size := 1.0) -> void:
+	if _slide_tween != null:
+		_slide_tween.kill()
+	_slide_offset = skad + _slide_offset - position
+	var tiles := _slide_offset.length() / tile_size
+	if tiles < 0.01:
+		zakoncz_przesuniecie()
+		return
+	var czas := clampf(SLIDE_MIN_TIME + tiles * SLIDE_TIME_PER_TILE, SLIDE_MIN_TIME, SLIDE_MAX_TIME)
+	_slide_duration = czas
+	var start := _slide_offset
+	var hop := KNIGHT_HOP_HEIGHT * tile_size if typ == "S" and tiles > 1.0 else 0.0
+	_slide_tween = create_tween()
+	_slide_tween.tween_method(func(t: float) -> void:
+		_slide_offset = start * (1.0 - t)
+		_slide_lift = sin(t * PI) * hop
+		_odswiez_transform()
+	, 0.0, 1.0, czas).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_slide_tween.tween_callback(zakoncz_przesuniecie)
+	_odswiez_transform()
+
+func zakoncz_przesuniecie() -> void:
+	if _slide_tween != null:
+		_slide_tween.kill()
+		_slide_tween = null
+	_slide_offset = Vector3.ZERO
+	_slide_lift = 0.0
+	_odswiez_transform()
+
+# Zbita figura znika dopiero, gdy dojedzie do niej zbijająca.
+func zbij_wizualnie(opoznienie: float) -> void:
+	var tween := create_tween()
+	tween.tween_interval(opoznienie)
+	tween.tween_method(func(s: float) -> void:
+		_skala = s
+		_odswiez_transform()
+	, 1.0, 0.01, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tween.tween_callback(queue_free)
+
+func czas_do_konca_przesuniecia() -> float:
+	if _slide_tween == null or not _slide_tween.is_valid():
+		return 0.0
+	return maxf(_slide_duration - _slide_tween.get_total_elapsed_time(), 0.0)
 
 func promocja(typ_figury) -> void:
 	typ = typ_figury
