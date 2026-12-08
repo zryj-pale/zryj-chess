@@ -116,19 +116,13 @@ const OUTWARD := 0.12 # sideways drift away from the impact, as a fraction of th
 const SPIN := 1.4 # how far a piece tips over during its fall, radians
 const FADE_START := 0.45 # fraction of the fall after which a piece starts to fade
 
-# The exposed break surface (the pieces' inner side walls) is given its own
-# flat, duller material instead of reusing the plate's photo texture there - a
-# freshly broken edge reads as raw stone/mortar, not as more of the same
-# weathered top finish.
-const BROKEN_EDGE_COLOR := Color(0.56, 0.5, 0.45)
-
-static var _broken_material: StandardMaterial3D = null
-
 var pole := Vector2i.ZERO
 var base_position := Vector3.ZERO
 var _phases := PackedFloat32Array()
 var _plate_size := 1.0
 var _plate_material: StandardMaterial3D = null
+# The other colour's material: the walls inside the cracks wear it.
+var _crack_material: StandardMaterial3D = null
 
 var _rise_elapsed := -1.0
 var _collapsed := false
@@ -149,6 +143,7 @@ static func create(square: Vector2i, world_position: Vector3, tile_size: float, 
 	plate.mesh = _mesh
 	plate.material_override = _material(light)
 	tile._plate_material = plate.material_override
+	tile._crack_material = _material(not light)
 	var size := tile_size * TILE_FILL
 	tile._plate_size = size
 	plate.scale = _unit_scale * size
@@ -319,7 +314,8 @@ static func _signed_area(poly: PackedVector2Array) -> float:
 # plate's full width; its top and bottom are drawn in to the plate's own top
 # and bottom widths, so the walls that were the plate's outer edge keep its
 # slope. Those, the top and the bottom wear the plate's material with the
-# plate's own UVs; the walls along the cracks wear BROKEN_EDGE_COLOR.
+# plate's own UVs; the walls along the cracks wear the other colour's texture,
+# unfolded outward from the top edge like a flap so it keeps its scale.
 func _build_chunk(piece: PackedVector2Array, centroid: Vector2) -> MeshInstance3D:
 	var local := PackedVector2Array()
 	for p in piece:
@@ -336,7 +332,7 @@ func _build_chunk(piece: PackedVector2Array, centroid: Vector2) -> MeshInstance3
 		tops.append(Vector3(top.x, 0.0, top.y))
 		bottoms.append(Vector3(bottom.x, -thickness, bottom.y))
 	var plate := _Surface.new()
-	var broken := _Surface.new()
+	var crack := _Surface.new()
 	for t in range(0, triangles.size(), 3):
 		var a := triangles[t]
 		var b := triangles[t + 1]
@@ -357,9 +353,11 @@ func _build_chunk(piece: PackedVector2Array, centroid: Vector2) -> MeshInstance3
 			normal = -normal
 		var side := _rim_edge_side(piece[i], piece[j], half, edge_band)
 		if side < 0:
-			var none := Vector2.ZERO
-			broken.triangle(tops[i], tops[j], bottoms[i], normal, none, none, none)
-			broken.triangle(tops[j], bottoms[j], bottoms[i], normal, none, none, none)
+			var flap := Vector2(outward.x, outward.z) * thickness
+			var top_i := piece[i] * _unit_top_reach
+			var top_j := piece[j] * _unit_top_reach
+			crack.triangle(tops[i], tops[j], bottoms[i], normal, _top_uv(top_i), _top_uv(top_j), _top_uv(top_i + flap))
+			crack.triangle(tops[j], bottoms[j], bottoms[i], normal, _top_uv(top_j), _top_uv(top_j + flap), _top_uv(top_i + flap))
 			continue
 		var uv_top_i := _side_uv(side, piece[i] * _unit_top_reach, 0.0)
 		var uv_top_j := _side_uv(side, piece[j] * _unit_top_reach, 0.0)
@@ -369,7 +367,7 @@ func _build_chunk(piece: PackedVector2Array, centroid: Vector2) -> MeshInstance3
 		plate.triangle(tops[j], bottoms[j], bottoms[i], normal, uv_top_j, uv_bottom_j, uv_bottom_i)
 	var mesh := ArrayMesh.new()
 	plate.commit(mesh, _plate_material)
-	broken.commit(mesh, _get_broken_material())
+	crack.commit(mesh, _crack_material)
 	var chunk := MeshInstance3D.new()
 	chunk.mesh = mesh
 	chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -422,17 +420,6 @@ func _animate_chunk(chunk: MeshInstance3D, away: Vector2, wave: float) -> void:
 	tween.parallel().tween_property(chunk, "transparency", 1.0, FALL_DURATION * (1.0 - FADE_START))\
 		.set_delay(FALL_DURATION * FADE_START)
 	tween.tween_callback(chunk.queue_free)
-
-static func _get_broken_material() -> StandardMaterial3D:
-	if _broken_material != null:
-		return _broken_material
-	var material := StandardMaterial3D.new()
-	material.albedo_color = BROKEN_EDGE_COLOR
-	material.roughness = 1.0
-	material.metallic = 0.0
-	material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	_broken_material = material
-	return material
 
 # Triangles of one mesh surface, collected before it is committed.
 class _Surface:
