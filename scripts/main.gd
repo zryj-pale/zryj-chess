@@ -40,6 +40,15 @@ const BOSSES := [
 	{"name": "Mur", "card": "boss_mur", "music": "termofor",
 		"army": [["M", Vector2i(2, 1)], ["M", Vector2i(3, 1)], ["M", Vector2i(4, 1)], ["M", Vector2i(5, 1)]],
 		"description": "Cztery wieże złączone w jeden mur. Suną razem jak wieża i miażdżą wszystko, na czym staną. Zbij wszystkie 4 części - przegrywasz, gdy zostanie ci sam król albo gdy nie masz ruchu."},
+	{"name": "Kat", "card": "boss_kat", "music": "termofor",
+		"army": [["S", Vector2i(3, 6)]],
+		"description": "Jedna figura - skoczek, bez armii. Jeśli na koniec twojej tury nie jesteś szachowany, Kat ścina twojego króla. Zbij go, zanim to zrobi."},
+	{"name": "Goniec Kolorów", "card": "boss_goniec_kolorow", "music": "termofor",
+		"army": [],
+		"description": "Sam goniec, bez armii. Rzuca monetą i od razu niszczy wszystkie pola przeciwnego koloru - razem z figurami, które na nich stały."},
+	{"name": "Horda", "card": "boss_horda", "music": "termofor",
+		"army": [["P", Vector2i(1, 5)], ["P", Vector2i(2, 5)], ["P", Vector2i(3, 5)], ["P", Vector2i(4, 5)], ["P", Vector2i(5, 5)], ["P", Vector2i(6, 5)]],
+		"description": "Sześć pionów bez króla. Ich bicie nie usuwa twoich figur - zamienia je w kolejne piony hordy."},
 ]
 const PROMOTION_CHOICES := ["H", "W", "G", "S"]
 const PROMOTION_LABELS := {"H": "Hetman", "W": "Wieża", "G": "Goniec", "S": "Skoczek"}
@@ -489,6 +498,8 @@ func _begin_boss_fight(boss: Dictionary, loadout_index: int) -> void:
 	else:
 		for piece in boss["army"]:
 			dodaj(str(piece[0]), "c", piece[1])
+	if str(boss["card"]) == "boss_goniec_kolorow" and _setup_boss_color_bishop():
+		return # a king stood on a doomed square - the fight is over before it starts
 	_refresh_player_colors()
 	_refresh_match_tint()
 	# No coin toss against a boss: the player always moves first.
@@ -496,6 +507,30 @@ func _begin_boss_fight(boss: Dictionary, loadout_index: int) -> void:
 	kolor_posuniecia = "b"
 	coin_finished = true
 	_try_finish_coin()
+
+# Boss "Goniec Kolorów": its own coin flip, independent of the match's
+# turn-order coin (a boss fight skips that one entirely). Whatever already
+# stood on a doomed square - the player's own pieces included - goes with it,
+# which can occasionally take a king out before the fight even starts.
+# Returns true if that already decided the match.
+func _setup_boss_color_bishop() -> bool:
+	var coin_result := "reszka" if randi() % 2 == 0 else "orzeł"
+	var setup := GameRules.color_bishop_setup(dostepne_pola, coin_result)
+	dodaj("G", "c", setup["bishop_at"])
+	for pole in setup["destroy"]:
+		var ofiara = stoi_figura(pole)
+		if ofiara:
+			zbicie(ofiara)
+		dostepne_pola.erase(pole)
+		if tiles.has(pole):
+			tiles[pole].play_collapse()
+	var winner := GameRules.king_capture_winner(_rules_pieces(), active_cards)
+	if winner.is_empty():
+		return false
+	_refresh_player_colors()
+	_refresh_match_tint()
+	koniec_gry(winner)
+	return true
 
 # Starts once the board is open for play: a boss's own track, otherwise the
 # shuffled match playlist (the coin toss plays its own music until then).
@@ -826,6 +861,9 @@ func _apply_move(figura, cel: Vector2i) -> void:
 	# GameRules.move_result()), so it has to stop one square short instead of
 	# landing on a square that's still occupied.
 	var is_crack := occupant != null and not is_swap and CardHooks.is_capture_blocked(active_cards, occupant_piece) and CardHooks.can_break_indestructible(active_cards, mover_piece)
+	# boss_horda: a horde pawn converts its victim into a new pawn of its own
+	# colour instead of capturing it - it stays put rather than landing on it.
+	var is_convert := occupant != null and not is_swap and not is_crack and CardHooks.capture_converts_target(active_cards, mover_piece, occupant_piece)
 	var rook_figure = stoi_figura(castle["rook_from"]) if not castle.is_empty() else null
 	var start := pozycja(figura)
 	if is_swap:
@@ -845,9 +883,12 @@ func _apply_move(figura, cel: Vector2i) -> void:
 		occupant.cracked = true
 		occupant.odswiez_wyglad()
 		$dzwiek/kruszenie.play()
+	elif is_convert:
+		zbicie(occupant, figura)
+		dodaj("P", figura.kolor, cel)
 	else:
 		_przesun(figura, cel, GameRules.move_path(pieces_before, dostepne_pola, mover_index, cel, active_cards, duck_position))
-	if occupant and not is_swap and not is_crack:
+	if occupant and not is_swap and not is_crack and not is_convert:
 		zbicie(occupant, figura)
 	if rook_figure:
 		_przesun(rook_figure, castle["rook_to"])

@@ -174,6 +174,13 @@ static func move_result(pieces: Array, board: Array[Vector2i], index: int, targe
 			return simulated
 		if str(occupant["color"]) == color:
 			return []
+		if CardHooks.capture_converts_target(cards, moving, occupant):
+			# boss_horda: the attacker stays put; the victim becomes one of
+			# its pawns instead of being removed.
+			simulated[occupant_index]["type"] = "P"
+			simulated[occupant_index]["color"] = color
+			simulated[occupant_index]["cracked"] = false
+			return simulated
 		if CardHooks.is_capture_blocked(cards, occupant):
 			if not CardHooks.can_break_indestructible(cards, moving):
 				return []
@@ -323,6 +330,21 @@ static func initial_board() -> Array[Vector2i]:
 		for y in range(1, 7):
 			board.append(Vector2i(x, y))
 	return board
+
+# Boss "Goniec Kolorów": at the start of the fight its own coin flip decides
+# which square colour it stands on, and wipes every square of the OTHER
+# colour off the board - whatever was standing on them included. Pure
+# square-bookkeeping only; the caller (main.gd) is the one that actually
+# removes any piece caught on a doomed square and plays the visuals.
+static func color_bishop_setup(board: Array[Vector2i], coin_result: String) -> Dictionary:
+	var light_home := coin_result != "reszka"
+	var bishop_at := Vector2i(4, 4) if light_home else Vector2i(3, 4)
+	var doomed_parity := 1 if light_home else 0
+	var destroy: Array[Vector2i] = []
+	for square in board:
+		if (square.x + square.y) % 2 == doomed_parity:
+			destroy.append(square)
+	return {"bishop_at": bishop_at, "destroy": destroy}
 
 static func edge_row(board: Array[Vector2i], color: String) -> int:
 	var target_y := board[0].y

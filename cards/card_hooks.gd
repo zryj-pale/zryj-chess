@@ -42,33 +42,57 @@ static func win_condition_winner(cards: Dictionary, pieces: Array, board: Array[
 	if CardRegistry.has(cards, mover, "racing_kings") and GameRules.reached_opposite_edge(pieces, board, mover):
 		return mover
 	for boss in [GameRules.WHITE, GameRules.BLACK]:
-		if not CardRegistry.has(cards, boss, "boss_mur"):
+		var hero := GameRules.other_color(boss)
+		var is_mur := CardRegistry.has(cards, boss, "boss_mur")
+		var is_lean_boss := CardRegistry.has(cards, boss, "boss_kat") or CardRegistry.has(cards, boss, "boss_goniec_kolorow") or CardRegistry.has(cards, boss, "boss_horda")
+		if not is_mur and not is_lean_boss:
 			continue
 		# boss_mur: the wall falls once all its segments are captured, and the
-		# player falls once nothing but their king is left.
-		var hero := GameRules.other_color(boss)
-		if GameRules.wall_segments(pieces, boss).is_empty():
-			return hero
-		var hero_pieces := 0
-		var hero_kings := 0
+		# player falls once nothing but their king is left (there is no way
+		# to stop it crushing a bare king with no material to block it).
+		# The three lean bosses (boss_kat, boss_goniec_kolorow, boss_horda)
+		# have no army besides the handful of pieces they start with - the
+		# player wins once every one of them is gone. They have no bare-king
+		# shortcut of their own: a normal king capture (king_capture_winner)
+		# or, for boss_kat, its own end-of-turn rule below already covers how
+		# they actually win.
+		var boss_alive := false
 		for piece in pieces:
-			if str(piece["color"]) == hero:
-				hero_pieces += 1
-				if str(piece["type"]) == "K":
-					hero_kings += 1
-		if hero_kings > 0 and hero_pieces == hero_kings:
+			if str(piece["color"]) == boss:
+				boss_alive = true
+				break
+		if is_mur:
+			if GameRules.wall_segments(pieces, boss).is_empty():
+				return hero
+			var hero_pieces := 0
+			var hero_kings := 0
+			for piece in pieces:
+				if str(piece["color"]) == hero:
+					hero_pieces += 1
+					if str(piece["type"]) == "K":
+						hero_kings += 1
+			if hero_kings > 0 and hero_pieces == hero_kings:
+				return boss
+		elif not boss_alive:
+			return hero
+		# boss_kat: its one piece executes the player's king outright if, right
+		# after the player's own turn, that king isn't under attack.
+		if boss_alive and mover == hero and CardRegistry.has(cards, boss, "boss_kat") and not GameRules.is_in_check(pieces, board, hero, cards):
 			return boss
 	return ""
 
 ## Does `color` play without a king at all, so losing every king is not a
-## loss (boss_mur: the wall has none - it falls when its segments do)?
+## loss (boss_mur: the wall has none - it falls when its segments do; the
+## same goes for the lean bosses boss_kat, boss_goniec_kolorow and
+## boss_horda, which never had a king to begin with)?
 static func plays_without_king(cards: Dictionary, color: String) -> bool:
-	return CardRegistry.has(cards, color, "boss_mur")
+	return CardRegistry.has(cards, color, "boss_mur") or CardRegistry.has(cards, color, "boss_kat") or CardRegistry.has(cards, color, "boss_goniec_kolorow") or CardRegistry.has(cards, color, "boss_horda")
 
 ## pass: may `color`, having no legal move, simply skip its turn instead of
-## being stalemated (boss_mur: a wall boxed in by holes just waits)?
+## being stalemated (boss_mur: a wall boxed in by holes just waits - same for
+## any other boss that plays without a king)?
 static func passes_when_stuck(cards: Dictionary, color: String) -> bool:
-	return CardRegistry.has(cards, color, "boss_mur")
+	return plays_without_king(cards, color)
 
 ## after_move: does the move that just landed require an extra input step
 ## before the turn can be considered finished (duck_chess: place the duck)?
@@ -94,8 +118,8 @@ static func after_move(cards: Dictionary, mover: String, context: Dictionary) ->
 ## or "" for a draw.
 static func stalemate_winner(cards: Dictionary, stalemated_color: String) -> String:
 	var other := GameRules.other_color(stalemated_color)
-	# boss_mur: a stalemated player loses to the wall.
-	if CardRegistry.has(cards, other, "boss_mur"):
+	# A stalemated player loses to any boss that plays without a king.
+	if plays_without_king(cards, other):
 		return other
 	var stalled_has := CardRegistry.has(cards, stalemated_color, "pat_win")
 	var other_has := CardRegistry.has(cards, other, "pat_win")
@@ -118,6 +142,16 @@ static func piece_swaps_on_contact(cards: Dictionary, piece: Dictionary) -> bool
 ## check)?
 static func piece_gives_no_check(cards: Dictionary, piece: Dictionary) -> bool:
 	return piece_swaps_on_contact(cards, piece)
+
+## capture: does `attacker` convert `victim` into a new pawn of its own
+## colour instead of capturing it outright (boss_horda)? The attacker stays
+## put rather than landing on the converted square (see
+## GameRules.move_result()). Kings are exempt - capturing one always ends
+## the game via king_capture_winner(), never a conversion.
+static func capture_converts_target(cards: Dictionary, attacker: Dictionary, victim: Dictionary) -> bool:
+	if str(victim.get("type", "")) == "K":
+		return false
+	return str(attacker.get("type", "")) == "P" and CardRegistry.has(cards, str(attacker.get("color", "")), "boss_horda")
 
 ## moves: does the bishop bounce off board edges and indestructible pieces
 ## instead of stopping there (bouncing_bishop)?
