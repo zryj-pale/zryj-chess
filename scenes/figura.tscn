@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3 uid="uid://dkgll8f2miyi3"]
+[gd_scene load_steps=12 format=3 uid="uid://dkgll8f2miyi3"]
 
 [ext_resource type="Script" uid="uid://bit5s7pj2bptd" path="res://scripts/figura.gd" id="1_ce6ih"]
 [ext_resource type="Texture2D" uid="uid://pmmv8mnh5u1h" path="res://assets/pionkler.png" id="2_yw1en"]
@@ -9,6 +9,8 @@
 [ext_resource type="PackedScene" path="res://assets/nowe modele 3.10.2026/KRÓLOWA.glb" id="7_krolowa"]
 [ext_resource type="PackedScene" path="res://assets/nowe modele 3.10.2026/król.glb" id="8_krol"]
 [ext_resource type="PackedScene" path="res://assets/nowe modele 3.10.2026/goniec.glb" id="9_goniec"]
+[ext_resource type="PackedScene" uid="uid://cbmkhvpttv381" path="res://assets/nowe modele 3.10.2026/wieża.glb" id="10_wieza"]
+[ext_resource type="Script" path="res://scripts/wieza_model.gd" id="11_wieza"]
 
 [node name="Figura" type="Node3D" unique_id=1012852663]
 script = ExtResource("1_ce6ih")
@@ -86,6 +88,18 @@ scale = Vector3(0.027625, 0.027625, 0.027625)
 script = ExtResource("6_pionek")
 
 [node name="Model" parent="Zawartosc/GoniecCzarny" instance=ExtResource("9_goniec")]
+
+[node name="WiezaBiala" type="Node3D" parent="Zawartosc"]
+scale = Vector3(10.34, 10.34, 10.34)
+script = ExtResource("11_wieza")
+
+[node name="Model" parent="Zawartosc/WiezaBiala" instance=ExtResource("10_wieza")]
+
+[node name="WiezaCzarna" type="Node3D" parent="Zawartosc"]
+scale = Vector3(10.34, 10.34, 10.34)
+script = ExtResource("11_wieza")
+
+[node name="Model" parent="Zawartosc/WiezaCzarna" instance=ExtResource("10_wieza")]
 
 ; Sprite nie rzuca prostokatnego cienia: robi to niewidoczna kopia modelu.
 [node name="Cien" type="Node3D" parent="Zawartosc" unique_id=1304772915]

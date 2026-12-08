@@ -230,6 +230,7 @@ func _modele() -> Array[Node3D]:
 		$Zawartosc/KrolowaBiala, $Zawartosc/KrolowaCzarna,
 		$Zawartosc/KrolBialy, $Zawartosc/KrolCzarny,
 		$Zawartosc/GoniecBialy, $Zawartosc/GoniecCzarny,
+		$Zawartosc/WiezaBiala, $Zawartosc/WiezaCzarna,
 		$Zawartosc/MurSegment]
 
 # Czarny kolor dostaje model czarny, każdy inny biały - figura nigdy nie zostaje
@@ -246,6 +247,8 @@ func model_dla(typ_figury: String, kolor_figury: String) -> Node3D:
 			return $Zawartosc/KrolCzarny if kolor_figury == "c" else $Zawartosc/KrolBialy
 		"G":
 			return $Zawartosc/GoniecCzarny if kolor_figury == "c" else $Zawartosc/GoniecBialy
+		"W":
+			return $Zawartosc/WiezaCzarna if kolor_figury == "c" else $Zawartosc/WiezaBiala
 		"M":
 			return get_node_or_null("Zawartosc/MurSegment")
 	return null
