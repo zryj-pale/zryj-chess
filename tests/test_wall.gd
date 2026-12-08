@@ -31,9 +31,11 @@ static func run() -> TestSuite:
 	# --- the wall gives check, and can't crush the last king ---
 	var check := _pieces(WALL_TOP + [["K", "b", 4, 4], ["P", "b", 1, 6]])
 	t.check("a king the wall can land on is in check", GameRules.is_in_check(check, board, "b", BOSS))
-	t.check("the last king is never crushed", not Vector2i(2, 4) in GameRules.legal_moves(check, board, 0, BOSS))
+	t.check("the wall may crush the last king", Vector2i(2, 4) in GameRules.legal_moves(check, board, 0, BOSS))
+	t.case("crushing the last king wins", GameRules.king_capture_winner(GameRules.move_result(check, board, 0, Vector2i(2, 4), BOSS), BOSS), "c")
+	t.case("the kingless wall never loses for lack of a king", GameRules.king_capture_winner(_pieces([["K", "b", 1, 6]]), BOSS), "")
 	var king_index := GameRules.piece_index_at(check, Vector2i(4, 4))
-	t.check("the king may not step into the wall's path", not Vector2i(4, 3) in GameRules.legal_moves(check, board, king_index, BOSS))
+	t.check("the king may step into the wall's path - no check rule", Vector2i(4, 3) in GameRules.legal_moves(check, board, king_index, BOSS))
 
 	# --- holes: at least two segments must stand on real squares, every step ---
 	var holed := _without(board, [Vector2i(2, 3), Vector2i(3, 3), Vector2i(4, 3)])

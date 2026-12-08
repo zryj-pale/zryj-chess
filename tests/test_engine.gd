@@ -35,8 +35,20 @@ static func run() -> TestSuite:
 	t.case("racing_kings: runs the king to the far edge", SilnikBota.wybierz_ruch(race, {"czas_ms": 300}).get("to", Vector2i.ZERO).y, 1)
 
 	# --- no legal move: nothing to choose ---
-	var stuck := _state([["K", "c", 1, 1], ["K", "b", 3, 2], ["H", "b", 2, 3]], board, {}, "c")
+	var boxed_board: Array[Vector2i] = []
+	for square in board:
+		if not square in [Vector2i(1, 2), Vector2i(2, 1), Vector2i(2, 2)]:
+			boxed_board.append(square)
+	var stuck := _state([["K", "c", 1, 1], ["K", "b", 3, 2], ["H", "b", 2, 3]], boxed_board, {}, "c")
 	t.case("returns nothing when stalemated", SilnikBota.wybierz_ruch(stuck, {"czas_ms": 100}), {})
+
+	# --- no check rule: takes a hanging king, never leaves its own hanging ---
+	var hanging_king := _state([["K", "c", 1, 1], ["K", "b", 6, 6], ["W", "b", 1, 5], ["H", "c", 6, 2]], board, {}, "b")
+	t.case("takes a hanging king at once", SilnikBota.wybierz_ruch(hanging_king, {"czas_ms": 300, "losowosc": 0.0}).get("to"), Vector2i(1, 1))
+	var exposed := _state([["K", "c", 1, 1], ["W", "b", 1, 6], ["K", "b", 6, 6], ["S", "c", 2, 1]], board, {}, "c")
+	var reply := SilnikBota.wybierz_ruch(exposed, {"czas_ms": 300, "losowosc": 0.0})
+	var after := GameRules.move_result(exposed["pieces"], board, GameRules.piece_index_at(exposed["pieces"], reply["from"]), reply["to"])
+	t.check("gets its own king out of danger", not GameRules.is_in_check(after, board, "c"))
 
 	# --- every move it ever picks is legal, under random card mixes ---
 	var illegal := 0

@@ -30,7 +30,9 @@ static func run() -> TestSuite:
 		{"type": "K", "color": "c", "x": 6, "y": 1},
 	]
 	var lone_rook_index := GameRules.piece_index_at(single_king_pieces, Vector2i(1, 6))
-	t.check("a color's last king can never be captured",
-		not GameRules.is_legal_move(single_king_pieces, board, lone_rook_index, Vector2i(1, 1)))
+	t.check("a color's last king can be captured",
+		GameRules.is_legal_move(single_king_pieces, board, lone_rook_index, Vector2i(1, 1)))
+	t.case("and capturing it wins",
+		GameRules.king_capture_winner(GameRules.move_result(single_king_pieces, board, lone_rook_index, Vector2i(1, 1)), {}), "c")
 
 	return t

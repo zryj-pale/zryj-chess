@@ -47,6 +47,11 @@ static func win_condition_winner(cards: Dictionary, pieces: Array, board: Array[
 			return boss
 	return ""
 
+## Does `color` play without a king at all, so losing every king is not a
+## loss (boss_mur: the wall has none - it falls when its segments do)?
+static func plays_without_king(cards: Dictionary, color: String) -> bool:
+	return CardRegistry.has(cards, color, "boss_mur")
+
 ## pass: may `color`, having no legal move, simply skip its turn instead of
 ## being stalemated (boss_mur: a wall boxed in by holes just waits)?
 static func passes_when_stuck(cards: Dictionary, color: String) -> bool:

@@ -20,8 +20,8 @@ static func king_count(pieces: Array, color: String) -> int:
 			count += 1
 	return count
 
-# Bare king vs bare king: neither side can ever deliver check again, so the
-# match is a dead draw regardless of whose turn it is. Deliberately narrow -
+# Bare king vs bare king: neither side can force the other king off the
+# board, so the match is a dead draw regardless of whose turn it is. Deliberately narrow -
 # only the exact "nothing left but the two last kings" case - rather than a
 # full insufficient-material table, since that's the scenario that's
 # actually reachable by playing the game out.
@@ -30,8 +30,13 @@ static func is_dead_position(pieces: Array) -> bool:
 		return false
 	return str(pieces[0]["type"]) == "K" and str(pieces[1]["type"]) == "K"
 
+## Could the opponent capture `color`'s last king right now? There is no
+## check rule - any move is legal and taking the last king wins (see
+## king_capture_winner()) - so this only drives the warning before a move
+## that leaves the king hanging, the "check" sound, the starting position and
+## cards such as check_adds_tile.
 static func is_in_check(pieces: Array, board: Array[Vector2i], color: String, cards: Dictionary = {}, duck: Vector2i = Vector2i(-99, -99)) -> bool:
-	# Additional kings are normal capturable units. Only the final king is checked.
+	# Additional kings are normal capturable units. Only the final king counts.
 	if king_count(pieces, color) != 1:
 		return false
 	var king_pos := Vector2i.ZERO
@@ -121,14 +126,15 @@ static func is_legal_move(pieces: Array, board: Array[Vector2i], index: int, tar
 ## The pieces after the piece at `index` moves to `target` (a pseudo-move:
 ## pass only targets from pseudo_moves()), as a new array - castling moves the
 ## rook too, knight_swap trades places, anything else captures. Returns [] when
-## the move is illegal: a forbidden capture, or it leaves the mover in check.
+## the move is illegal: capturing its own or an uncapturable piece. Leaving
+## the own king hanging is legal - there is no check rule.
 ## This is the one place a move is applied, for the rules and the bot alike.
 ## Promotion is not applied here; the moved piece keeps its type.
 static func move_result(pieces: Array, board: Array[Vector2i], index: int, target: Vector2i, cards: Dictionary = {}, duck: Vector2i = Vector2i(-99, -99)) -> Array:
 	var moving: Dictionary = pieces[index]
 	var color := str(moving["color"])
 	if str(moving["type"]) == WALL:
-		return _wall_move_result(pieces, board, color, target - _position(moving), cards, duck)
+		return _wall_move_result(pieces, color, target - _position(moving), cards)
 	var simulated: Array = pieces.duplicate(true)
 	var castle := find_castle_move(cards, pieces, board, index, target, duck)
 	if not castle.is_empty():
@@ -137,32 +143,37 @@ static func move_result(pieces: Array, board: Array[Vector2i], index: int, targe
 		var rook_index := piece_index_at(simulated, castle["rook_from"])
 		simulated[rook_index]["x"] = castle["rook_to"].x
 		simulated[rook_index]["y"] = castle["rook_to"].y
-		return [] if is_in_check(simulated, board, color, cards, duck) else simulated
+		return simulated
 	var occupant_index := piece_index_at(pieces, target)
 	if occupant_index != -1:
 		var occupant: Dictionary = pieces[occupant_index]
 		if CardHooks.piece_swaps_on_contact(cards, moving):
-			# Trade places instead of capturing - still illegal if it would
-			# leave the mover's own king in check.
+			# Trade places instead of capturing.
 			var start := _position(moving)
 			simulated[index]["x"] = target.x
 			simulated[index]["y"] = target.y
 			simulated[occupant_index]["x"] = start.x
 			simulated[occupant_index]["y"] = start.y
-			return [] if is_in_check(simulated, board, color, cards, duck) else simulated
+			return simulated
 		if str(occupant["color"]) == color:
 			return []
 		if CardHooks.is_piece_neutralized(cards, occupant):
-			return []
-		# The last king is never captured; additional kings are ordinary pieces.
-		if str(occupant["type"]) == "K" and king_count(pieces, str(occupant["color"])) <= 1:
 			return []
 		simulated.remove_at(occupant_index)
 		if occupant_index < index:
 			index -= 1
 	simulated[index]["x"] = target.x
 	simulated[index]["y"] = target.y
-	return [] if is_in_check(simulated, board, color, cards, duck) else simulated
+	return simulated
+
+## Does a side lose by having no king left? Returns the winner, or "" - every
+## side that starts with a king loses the moment its last one is captured.
+## Only a boss built without one (boss_mur) plays on kingless.
+static func king_capture_winner(pieces: Array, cards: Dictionary) -> String:
+	for color in [WHITE, BLACK]:
+		if king_count(pieces, color) == 0 and not CardHooks.plays_without_king(cards, color):
+			return other_color(color)
+	return ""
 
 ## Is `target` one of the king at `index`'s castling destinations right now
 ## (castling card)? Returns {} if not, else {"rook_from", "rook_to"} so the
@@ -523,12 +534,11 @@ static func _wall_steps(pieces: Array, board: Array[Vector2i], color: String, ca
 
 # move_result() for the wall: every segment shifts by `delta`, and everything
 # under a segment that lands on a real square is crushed.
-static func _wall_move_result(pieces: Array, board: Array[Vector2i], color: String, delta: Vector2i, cards: Dictionary, duck: Vector2i) -> Array:
+static func _wall_move_result(pieces: Array, color: String, delta: Vector2i, cards: Dictionary) -> Array:
 	var landing: Array[Vector2i] = []
 	for segment in wall_segments(pieces, color):
 		landing.append(segment + delta)
 	var victims: Array[int] = []
-	var crushed_kings := {}
 	for index in pieces.size():
 		var piece: Dictionary = pieces[index]
 		if str(piece["type"]) == WALL and str(piece["color"]) == color:
@@ -537,14 +547,7 @@ static func _wall_move_result(pieces: Array, board: Array[Vector2i], color: Stri
 			continue
 		if str(piece["color"]) == color or CardHooks.is_piece_neutralized(cards, piece):
 			return []
-		if str(piece["type"]) == "K":
-			var side := str(piece["color"])
-			crushed_kings[side] = int(crushed_kings.get(side, 0)) + 1
 		victims.append(index)
-	# The last king is never captured - mate ends the game instead.
-	for side in crushed_kings:
-		if king_count(pieces, side) - int(crushed_kings[side]) < 1:
-			return []
 	var simulated: Array = pieces.duplicate(true)
 	for piece in simulated:
 		if str(piece["type"]) == WALL and str(piece["color"]) == color:
@@ -553,4 +556,4 @@ static func _wall_move_result(pieces: Array, board: Array[Vector2i], color: Stri
 	victims.reverse()
 	for index in victims:
 		simulated.remove_at(index)
-	return [] if is_in_check(simulated, board, color, cards, duck) else simulated
+	return simulated

@@ -17,6 +17,7 @@ const NO_DUCK := Vector2i(-99, -99)
 const PIECE_VALUES := {"P": 100, "S": 300, "G": 320, "W": 500, "H": 900, "K": 350, "M": 500}
 const PROMOTIONS := ["H", "S"]
 const QUIESCENCE_DEPTH := 4
+const KING_CAPTURE_ORDER := 100000
 
 ## czas_ms: ile bot myśli; max_glebokosc: ile półruchów naprzód najwyżej;
 ## losowosc: w setnych piona - ruchy aż tyle gorsze od najlepszego też
@@ -180,10 +181,8 @@ func _quiesce(pieces: Array, duck: Vector2i, color: String, alpha: int, beta: in
 	return alpha
 
 func _no_moves_score(pieces: Array, duck: Vector2i, color: String, ply: int) -> int:
-	# `color` is to move and cannot: checkmated, or stalemated (pat_win may
-	# hand that win to either side).
-	if GameRules.is_in_check(pieces, _board, color, _cards, duck):
-		return -WIN + ply
+	# `color` is to move and cannot: stalemated (pat_win may hand that win to
+	# either side). There is no mate - a hanging king is simply taken.
 	var winner := CardHooks.stalemate_winner(_cards, color)
 	if winner.is_empty():
 		return 0
@@ -193,7 +192,9 @@ func _no_moves_score(pieces: Array, duck: Vector2i, color: String, ply: int) -> 
 # and the bare-kings draw. Mate and stalemate show up as "no moves" at the
 # next node instead.
 func _after_move(pieces: Array, duck: Vector2i, mover: String, careful_duck: bool) -> Dictionary:
-	var winner := CardHooks.win_condition_winner(_cards, pieces, _board, mover)
+	var winner := GameRules.king_capture_winner(pieces, _cards)
+	if winner.is_empty():
+		winner = CardHooks.win_condition_winner(_cards, pieces, _board, mover)
 	if not winner.is_empty():
 		return {"terminal": 1 if winner == mover else -1, "duck": duck}
 	if CardHooks.needs_extra_step_after_move(_cards):
@@ -213,8 +214,6 @@ func _place_duck(pieces: Array, duck: Vector2i, mover: String, careful: bool) ->
 	var best_value := INF
 	for square in _board:
 		if square == duck or GameRules.piece_index_at(pieces, square) != -1:
-			continue
-		if GameRules.is_in_check(pieces, _board, mover, _cards, square):
 			continue
 		var value: float
 		if careful:
@@ -261,6 +260,8 @@ func _moves(pieces: Array, duck: Vector2i, color: String, noisy_only: bool) -> A
 			var captured := 0
 			if victim != -1 and not swaps and str(pieces[victim]["color"]) != color:
 				captured = int(PIECE_VALUES.get(str(pieces[victim]["type"]), 100))
+				if str(pieces[victim]["type"]) == "K" and GameRules.king_count(pieces, str(pieces[victim]["color"])) == 1:
+					captured = KING_CAPTURE_ORDER # the game itself - look at it first
 			var promotes := type == "P" and target.y == edge
 			if noisy_only and captured == 0 and not promotes:
 				continue
@@ -294,6 +295,8 @@ func _wall_moves(pieces: Array, duck: Vector2i, index: int, noisy_only: bool, mo
 			for piece in pieces:
 				if str(piece["type"]) != GameRules.WALL and not left.has(Vector2i(int(piece["x"]), int(piece["y"]))):
 					captured += int(PIECE_VALUES.get(str(piece["type"]), 100))
+			if not GameRules.king_capture_winner(result, _cards).is_empty():
+				captured = KING_CAPTURE_ORDER
 		if noisy_only and captured == 0:
 			continue
 		moves.append({"from": from, "to": target, "promote": "", "result": result,

@@ -116,5 +116,22 @@ func run() -> void:
 	check("a stuck wall hands the turn straight back", boxed.kolor_posuniecia == "b" and not boxed.game_finished)
 	boxed.queue_free()
 	await process_frame
+	# No check rule: a move leaving the own king hanging is stopped once with
+	# a warning, and the same move tried again is played.
+	var warn = await _new_match({"b": "", "c": ""},
+		[["K", Vector2i(4, 6)], ["P", Vector2i(1, 6)]],
+		[["K", Vector2i(4, 1)], ["W", Vector2i(6, 5)]])
+	warn.bot_color = ""
+	warn.kolor_posuniecia = "b"
+	var king = warn.stoi_figura(Vector2i(4, 6))
+	check("first try into the rook's line is stopped", not warn.ruch(king, Vector2i(4, 5)) and warn.move_was_warned and warn.stoi_figura(Vector2i(4, 6)) == king)
+	check("a different move in between resets the warning", not warn.ruch(king, Vector2i(3, 5)) and warn.move_was_warned)
+	check("trying the same move again plays it", warn.ruch(king, Vector2i(3, 5)) and warn.kolor_posuniecia == "c")
+	var rook = warn.stoi_figura(Vector2i(6, 5))
+	warn.ruch(rook, Vector2i(3, 5))
+	await process_frame
+	check("taking the last king ends the match", warn.game_finished)
+	warn.queue_free()
+	await process_frame
 	print("Bot match integration: ", failures, " failures")
 	quit(1 if failures else 0)

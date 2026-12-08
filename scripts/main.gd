@@ -55,6 +55,9 @@ const HINT_KEY_STALE := "!stale" # sentinel _hint_signature() can never return
 # Seconds the final position shows on its own before the result bar appears
 # (counted from the end of the last slide).
 const RESULT_DELAY := 0.5
+# The red edge flash when a move would leave the own king hanging.
+const KING_WARNING_SHADER := preload("res://shaders/winieta_ostrzezenia.gdshader")
+const KING_WARNING_TIME := 0.45
 
 var stan := Stany.IDLE
 var figury: Array = []
@@ -112,6 +115,12 @@ var sandbox_ui: CanvasLayer
 var bot_color := ""
 var bot_osobowosc := {}
 var _bot_thread: Thread
+# The [from, to] a warning just stopped (see ruch()) - trying it again plays it.
+var _warned_move: Array = []
+# Set by ruch() when it refused only to warn, so callers skip the "forbidden" sound.
+var move_was_warned := false
+var king_warning: ColorRect
+var _king_warning_tween: Tween
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not sandbox or Ustawienia.is_open() or promotion_pending or sandbox_ui.blocks_board():
@@ -673,7 +682,8 @@ func stan_grab(pole: Vector2i, pressed: bool) -> void:
 		if not duck_pending and not promotion_pending:
 			stan = Stany.IDLE
 	else:
-		$dzwiek/zakaz.play()
+		if not move_was_warned:
+			$dzwiek/zakaz.play()
 		wybrana = null
 		if not duck_pending and not promotion_pending:
 			stan = Stany.IDLE
@@ -691,7 +701,8 @@ func stan_select(pole: Vector2i, pressed: bool) -> void:
 		return
 	if not ruch(wybrana, pole):
 		wybrana = null
-		$dzwiek/zakaz.play()
+		if not move_was_warned:
+			$dzwiek/zakaz.play()
 	if not duck_pending and not promotion_pending:
 		stan = Stany.IDLE
 
@@ -736,6 +747,7 @@ func stan_duck(pole: Vector2i, pressed: bool) -> void:
 			$dzwiek/zakaz.play()
 
 func ruch(figura, cel: Vector2i, from_network := false) -> bool:
+	move_was_warned = false
 	if sandbox and not from_network and figura and not game_finished:
 		if not pole_na_planszy(cel) or cel == pozycja(figura):
 			return false
@@ -758,6 +770,17 @@ func ruch(figura, cel: Vector2i, from_network := false) -> bool:
 	var start := pozycja(figura)
 	if not moze_ruszyc(figura, cel):
 		return false
+	# There is no check rule, but a move that leaves the own last king
+	# hanging is stopped once with a warning; trying the same move again
+	# plays it. Only for a human at this screen - never the bot or the network.
+	if not from_network and figura.kolor != bot_color and _leaves_king_hanging(figura, cel):
+		var attempt := [start, cel]
+		if _warned_move != attempt:
+			_warned_move = attempt
+			move_was_warned = true
+			_flash_king_warning()
+			return false
+	_warned_move = []
 	if not from_network and NetworkManager.is_online:
 		NetworkManager.submit_action({"type": "move", "from_x": start.x, "from_y": start.y, "to_x": cel.x, "to_y": cel.y})
 	_apply_move(figura, cel)
@@ -852,7 +875,9 @@ func _continue_after_move(mover: String) -> void:
 	if sandbox:
 		stan = Stany.IDLE
 		return
-	var winner := CardHooks.win_condition_winner(active_cards, _rules_pieces(), dostepne_pola, mover)
+	var winner := GameRules.king_capture_winner(_rules_pieces(), active_cards)
+	if winner.is_empty():
+		winner = CardHooks.win_condition_winner(active_cards, _rules_pieces(), dostepne_pola, mover)
 	if not winner.is_empty():
 		koniec_gry(winner)
 		return
@@ -877,18 +902,17 @@ func _finish_after_move(mover: String) -> void:
 	if GameRules.is_dead_position(_rules_pieces()):
 		koniec_gry("")
 		return
+	# No check rule: the sound only tells the side to move its king is hanging.
 	if czy_szach(kolor_posuniecia):
 		$dzwiek/szach.play()
-		if not GameRules.has_legal_move(_rules_pieces(), dostepne_pola, kolor_posuniecia, active_cards, duck_position):
-			koniec_gry(GameRules.other_color(kolor_posuniecia))
-	elif not GameRules.has_legal_move(_rules_pieces(), dostepne_pola, kolor_posuniecia, active_cards, duck_position):
+	if not GameRules.has_legal_move(_rules_pieces(), dostepne_pola, kolor_posuniecia, active_cards, duck_position):
 		if not CardHooks.passes_when_stuck(active_cards, kolor_posuniecia):
 			koniec_gry(CardHooks.stalemate_winner(active_cards, kolor_posuniecia))
 			return
 		# A boxed-in boss just waits; the turn goes straight back.
 		koniec_tury()
 		if not GameRules.has_legal_move(_rules_pieces(), dostepne_pola, kolor_posuniecia, active_cards, duck_position):
-			koniec_gry(GameRules.other_color(kolor_posuniecia) if czy_szach(kolor_posuniecia) else CardHooks.stalemate_winner(active_cards, kolor_posuniecia))
+			koniec_gry(CardHooks.stalemate_winner(active_cards, kolor_posuniecia))
 
 func _apply_tile(pole: Vector2i) -> void:
 	if sandbox:
@@ -971,6 +995,37 @@ func _on_player_disconnected(_reason: String) -> void:
 	_end_board_play()
 	NetworkManager.reset()
 	_show_result("Przeciwnik rozłączył się", "")
+
+# Would `figura` going to `cel` leave its side's last king where the opponent
+# can take it (and not win on the spot by taking the other king)?
+func _leaves_king_hanging(figura, cel: Vector2i) -> bool:
+	var pieces := _rules_pieces()
+	var index := GameRules.piece_index_at(pieces, pozycja(figura))
+	var after := GameRules.move_result(pieces, dostepne_pola, index, cel, active_cards, duck_position)
+	if after.is_empty() or GameRules.king_capture_winner(after, active_cards) == figura.kolor:
+		return false
+	return GameRules.is_in_check(after, dostepne_pola, figura.kolor, active_cards, duck_position)
+
+func _flash_king_warning() -> void:
+	if king_warning == null:
+		var layer := CanvasLayer.new()
+		layer.layer = 5
+		add_child(layer)
+		king_warning = ColorRect.new()
+		king_warning.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var material := ShaderMaterial.new()
+		material.shader = KING_WARNING_SHADER
+		king_warning.material = material
+		layer.add_child(king_warning)
+	king_warning.position = Vector2.ZERO
+	king_warning.size = get_viewport_rect().size
+	if _king_warning_tween:
+		_king_warning_tween.kill()
+	var material: ShaderMaterial = king_warning.material
+	_king_warning_tween = create_tween()
+	_king_warning_tween.tween_method(func(v: float): material.set_shader_parameter("strength", v), 0.0, 1.0, KING_WARNING_TIME * 0.2)
+	_king_warning_tween.tween_method(func(v: float): material.set_shader_parameter("strength", v), 1.0, 0.0, KING_WARNING_TIME * 0.8)
+	$dzwiek/szach.play()
 
 func moze_ruszyc(figura, cel: Vector2i) -> bool:
 	var pieces := _rules_pieces()
@@ -1280,7 +1335,7 @@ func _create_promotion_picker() -> void:
 	_center_screen_control(promotion_picker, Vector2(300, 70))
 
 func _can_place_duck(pole: Vector2i) -> bool:
-	return pole_na_planszy(pole) and pole != duck_position and stoi_figura(pole) == null and (sandbox or not GameRules.is_in_check(_rules_pieces(), dostepne_pola, kolor_posuniecia, active_cards, pole))
+	return pole_na_planszy(pole) and pole != duck_position and stoi_figura(pole) == null
 
 func _apply_duck(pole: Vector2i) -> void:
 	duck_position = pole
@@ -1290,6 +1345,7 @@ func _apply_duck(pole: Vector2i) -> void:
 
 func koniec_tury() -> void:
 	kolor_posuniecia = GameRules.other_color(kolor_posuniecia)
+	_warned_move = []
 
 func moze_promowac(figura) -> bool:
 	if figura.typ != "P" or dostepne_pola.is_empty():

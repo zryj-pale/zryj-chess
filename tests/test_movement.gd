@@ -65,7 +65,8 @@ static func run() -> TestSuite:
 	var legal := GameRules.legal_moves(pinned_rook, board, 1)
 	t.check("pinned rook may still move along the pin line", legal.has(Vector2i(3, 4)))
 	t.check("pinned rook may still capture the pinning piece", legal.has(Vector2i(3, 6)))
-	t.check("pinned rook cannot step sideways off the pin line", not legal.has(Vector2i(4, 3)))
-	t.check("pinned rook cannot step sideways the other way either", not legal.has(Vector2i(1, 3)))
+	# No check rule: leaving the king hanging is legal (the UI only warns).
+	t.check("pinned rook may step off the pin line - no check rule", legal.has(Vector2i(4, 3)))
+	t.check("pinned rook may step off the other way too", legal.has(Vector2i(1, 3)))
 
 	return t

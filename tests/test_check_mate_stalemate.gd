@@ -21,7 +21,10 @@ static func run() -> TestSuite:
 		{"type": "W", "color": "b", "x": 6, "y": 1},
 	]
 	t.check("mated king is in check", GameRules.is_in_check(mate_pieces, board, "c"))
-	t.check("mated king has no legal move", not GameRules.has_legal_move(mate_pieces, board, "c"))
+	# No check rule: a "mated" king may still move - it is simply taken next.
+	t.check("a king with every square attacked may still move", GameRules.has_legal_move(mate_pieces, board, "c"))
+	var taken := GameRules.move_result(mate_pieces, board, 2, Vector2i(1, 1))
+	t.case("the last king can be taken", GameRules.king_count(taken, "c"), 0)
 
 	# --- Stalemate: king boxed in but not in check ---
 	var stalemate_pieces := [
@@ -30,7 +33,12 @@ static func run() -> TestSuite:
 		{"type": "K", "color": "b", "x": 5, "y": 5},
 	]
 	t.check("stalemated king is not in check", not GameRules.is_in_check(stalemate_pieces, board, "c"))
-	t.check("stalemated king has no legal move", not GameRules.has_legal_move(stalemate_pieces, board, "c"))
+	t.check("attacked squares no longer stalemate a king", GameRules.has_legal_move(stalemate_pieces, board, "c"))
+	var boxed_board: Array[Vector2i] = []
+	for square in board:
+		if not square in [Vector2i(1, 2), Vector2i(2, 1), Vector2i(2, 2)]:
+			boxed_board.append(square)
+	t.check("a king with no square to step on at all is stalemated", not GameRules.has_legal_move(stalemate_pieces, boxed_board, "c"))
 
 	# --- Neither: a king with a free square is not mated or stalemated ---
 	var free_pieces := [
