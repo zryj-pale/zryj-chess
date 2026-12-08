@@ -171,6 +171,10 @@ func _ready() -> void:
 	generacja_pol(6)
 	_on_window_resized()
 	get_viewport().size_changed.connect(_on_window_resized)
+	# Pays a tile collapse's one-time setup now, so the first hole of the
+	# match doesn't hitch.
+	if not tiles.is_empty():
+		tiles.get(Vector2i(3, 3), tiles.values()[0]).warm_up_collapse()
 	_create_duck_marker()
 	_create_promotion_picker()
 	get_viewport().size_changed.connect(func(): _center_screen_control(promotion_picker, Vector2(300, 70)))

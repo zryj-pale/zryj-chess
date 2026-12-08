@@ -71,6 +71,7 @@ static var _unit_scale := Vector3.ONE
 static var _unit_top := 0.0
 static var _unit_center := Vector3.ZERO
 static var _unit_flip := false # see _load_model()
+static var _unit_height := 0.1 # the plate's thickness once scaled to a 1.0-wide cell
 static var _materials := {} # bool (is_light) -> StandardMaterial3D
 
 # Entrance animation: a tile placed mid-match rises up out of the void
@@ -80,39 +81,40 @@ const RISE_DURATION := 0.45
 const RISE_DROP := 1.1 # how far below its resting height the plate starts, in cell units
 
 # Collapse animation: played instead of a plain queue_free() when a hole is
-# punched through the square. Unlike the rise-in above this needs no ongoing
-# _process on the tile itself: the plate is immediately replaced by a handful
-# of irregular shard meshes that sit assembled with a hairline gap between
-# them (the "it cracks first" beat) before they let go and tumble away on
-# their own tweens. No single break point - the footprint is recursively
-# split by random straight cuts (a small BSP fracture, see _crumble_split()),
-# the way a block of masonry crumbles into a handful of unevenly sized
-# chunks, rather than how a pane of glass shatters from one impact point.
-# See _shatter().
-const CRACK_DURATION := 0.14 # how long the cracks are visible before pieces let go
-const SHARD_THICKNESS_RATIO := 0.1 # shard thickness, as a fraction of the plate size
-const SHARD_GAP := 0.05 # crack width, as a fraction of each shard's own size
-const SPLIT_ROUNDS := 3
-const SPLIT_CHANCE := 0.8 # a piece's odds of splitting again each round
+# punched through the square. The plate cracks the way a slab does when
+# something lands on it: cracks radiate out from an impact point and are
+# crossed by rings that only partly break through (see _crack_pattern()), so
+# the pieces are small at the impact and larger further out. The pieces sit
+# assembled with hairline gaps and tremble for CRACK_DURATION, the ones at the
+# impact sinking a little, then fall away into the void - nearest the impact
+# first - fading out as they go. The plate itself is freed at once; every
+# piece animates itself on its own tween.
+const CRACK_DURATION := 0.16 # how long the cracked plate trembles before pieces let go
+const CRACK_SHAKE := 0.008 # tremble amplitude, as a fraction of the plate
+const CRACK_DENT := 0.03 # how far the pieces at the impact sink while cracking, same units
+const CRACK_GAP := 0.012 # crack width, same units
+const IMPACT_SPREAD := 0.2 # how far off centre the impact may land, same units
+const RAYS_MIN := 7
+const RAYS_MAX := 8
+const RING_RADII: Array[float] = [0.14, 0.32, 0.55] # same units
+const RING_BREAK_CHANCE := 0.45 # odds a ring cracks through between two neighbouring rays
+const RAY_JITTER := 0.35 # ray angle jitter, as a fraction of the even spacing
+const RING_JITTER := 0.25 # ring radius jitter, as a fraction of the radius
+const RAY_BEND := 0.07 # radians a ray may bend where it crosses a ring
+const WAVE_DELAY := 0.16 # extra wait before the piece farthest from the impact lets go
 const FALL_DURATION := 0.6
-const FALL_DISTANCE := 1.6 # how far a chunk drops while falling, in cell units
-const OUTWARD := 0.35 # chunks mostly just drop, rather than fly outward
-const SPIN := 2.2 # average tumble rate, radians/sec
+const FALL_DISTANCE := 2.0 # how far a piece drops, in cell units
+const OUTWARD := 0.12 # sideways drift away from the impact, as a fraction of the plate
+const SPIN := 1.4 # how far a piece tips over during its fall, radians
+const FADE_START := 0.45 # fraction of the fall after which a piece starts to fade
 
-# The exposed break surface (the shard's side walls) is given its own flat,
-# duller material instead of reusing the plate's photo texture there - a
+# The exposed break surface (the pieces' inner side walls) is given its own
+# flat, duller material instead of reusing the plate's photo texture there - a
 # freshly broken edge reads as raw stone/mortar, not as more of the same
 # weathered top finish.
 const BROKEN_EDGE_COLOR := Color(0.56, 0.5, 0.45)
 
-# A small burst of dust motes at the crack, puffing up and fading as the
-# chunks let go - sells "crumbling masonry" alongside the sound effect.
-const DUST_COUNT := 14
-const DUST_LIFETIME := 0.55
-const DUST_COLOR := Color(0.62, 0.56, 0.5, 0.55)
-
 static var _broken_material: StandardMaterial3D = null
-static var _dust_mesh: QuadMesh = null
 
 var pole := Vector2i.ZERO
 var base_position := Vector3.ZERO
@@ -197,189 +199,199 @@ func _process(delta: float) -> void:
 		0.0,
 		sin(t * RATE_TILT_Z + _phases[4]) * LEV_TILT)
 
-# No single break point. The footprint is recursively cut by random straight
-# lines (a small BSP fracture - see _crumble_split()) into a handful of
-# unevenly sized chunks, the way a block of masonry crumbles rather than how
-# a pane of glass shatters. Each chunk drifts gently outward from the tile's
-# own centre as it falls, instead of blowing out from one impact point.
 func _shatter() -> void:
 	var parent := get_parent()
 	if parent == null or _plate_material == null or _plate_size <= 0.0:
 		return
+	var impact := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * IMPACT_SPREAD * _plate_size
+	var pieces := _crack_pattern(impact, _plate_size)
+	var centroids: Array[Vector2] = []
+	var farthest := 0.0
+	for piece in pieces:
+		var centroid := _centroid(piece)
+		centroids.append(centroid)
+		farthest = maxf(farthest, centroid.distance_to(impact))
+	for i in pieces.size():
+		var chunk := _build_chunk(pieces[i], centroids[i])
+		if chunk == null:
+			continue
+		chunk.position = position + Vector3(centroids[i].x, 0.0, centroids[i].y)
+		parent.add_child(chunk)
+		var wave := centroids[i].distance_to(impact) / farthest if farthest > 0.0 else 0.0
+		_animate_chunk(chunk, centroids[i] - impact, wave)
+
+# Builds one piece out of sight under this plate for a moment - once as it
+# cracks (opaque), once as it fades (transparent) - so the first real collapse
+# of a match does not stall on preparing those for the first time.
+func warm_up_collapse() -> void:
+	var quarter := _plate_size * 0.15
+	var piece := PackedVector2Array([
+		Vector2(-quarter, -quarter), Vector2(quarter, -quarter), Vector2(quarter, quarter), Vector2(-quarter, quarter)])
+	var depth := _plate_size * _unit_height
+	for transparent in [false, true]:
+		var chunk := _build_chunk(piece, Vector2.ZERO)
+		if chunk == null:
+			return
+		chunk.position = Vector3(0.0, -depth * 2.5, 0.0)
+		chunk.transparency = 0.5 if transparent else 0.0
+		add_child(chunk)
+		chunk.get_tree().create_timer(0.3).timeout.connect(chunk.queue_free)
+
+# The plate's footprint (centred on the tile, +/- size/2) cracked from
+# `impact`: rays run out of it, crossed by rings that crack through only
+# between some pairs of neighbouring rays - which is what merges cells into
+# the larger, irregular pieces away from the impact. Each piece comes back
+# shrunk by half the crack width, so the plate shows hairline gaps.
+static func _crack_pattern(impact: Vector2, size: float) -> Array[PackedVector2Array]:
+	var rays := randi_range(RAYS_MIN, RAYS_MAX)
+	var base := randf() * TAU
+	var angles: Array[float] = []
+	for i in rays:
+		angles.append(base + (i + randf_range(-RAY_JITTER, RAY_JITTER)) * TAU / rays)
+	angles.sort()
+	# One point per ray on every ring. The outermost "ring" lies far outside
+	# the plate, so the last band reaches the plate's edges and is clipped there.
+	var radii: Array[float] = [0.0]
+	for radius in RING_RADII:
+		radii.append(radius * size)
+	radii.append(size * 3.0)
+	var last := radii.size() - 1
+	var points: Array = [] # [ring][ray] -> Vector2
+	for k in radii.size():
+		var row: Array[Vector2] = []
+		for angle in angles:
+			var radius: float = radii[k]
+			var bend := 0.0
+			if k > 0 and k < last:
+				radius *= 1.0 + randf_range(-RING_JITTER, RING_JITTER)
+			if k > 0:
+				bend = randf_range(-RAY_BEND, RAY_BEND)
+			row.append(impact + Vector2.from_angle(angle + bend) * radius)
+		points.append(row)
+	var half := size * 0.5
+	var square := PackedVector2Array([Vector2(-half, -half), Vector2(half, -half), Vector2(half, half), Vector2(-half, half)])
+	var pieces: Array[PackedVector2Array] = []
+	for i in rays:
+		var j := (i + 1) % rays
+		var rings: Array[int] = [0]
+		for k in range(1, last):
+			if randf() < RING_BREAK_CHANCE:
+				rings.append(k)
+		rings.append(last)
+		for n in rings.size() - 1:
+			var inner := rings[n]
+			var outer := rings[n + 1]
+			var cell := PackedVector2Array()
+			if inner == 0:
+				cell.append(impact)
+			for k in range(maxi(inner, 1), outer + 1):
+				cell.append(points[k][i])
+			for k in range(outer, maxi(inner, 1) - 1, -1):
+				cell.append(points[k][j])
+			for clipped in Geometry2D.intersect_polygons(cell, square):
+				for shrunk in Geometry2D.offset_polygon(clipped, -CRACK_GAP * size * 0.5, Geometry2D.JOIN_MITER):
+					if shrunk.size() >= 3 and absf(_signed_area(shrunk)) > size * size * 0.0005:
+						pieces.append(shrunk)
+	return pieces
+
+static func _centroid(poly: PackedVector2Array) -> Vector2:
+	var sum := Vector2.ZERO
+	for p in poly:
+		sum += p
+	return sum / poly.size()
+
+static func _signed_area(poly: PackedVector2Array) -> float:
+	var area := 0.0
+	for i in poly.size():
+		area += poly[i].cross(poly[(i + 1) % poly.size()])
+	return area * 0.5
+
+# One piece as a full-thickness slab of the plate, in piece-local space
+# (centred on its own centroid, for clean tumbling). Top, bottom and the walls
+# that were the plate's own outer edge wear the plate's material; the walls
+# along the cracks wear BROKEN_EDGE_COLOR.
+func _build_chunk(piece: PackedVector2Array, centroid: Vector2) -> MeshInstance3D:
+	var local := PackedVector2Array()
+	for p in piece:
+		local.append(p - centroid)
+	var triangles := Geometry2D.triangulate_polygon(local)
+	if triangles.is_empty():
+		return null
 	var half := _plate_size * 0.5
-	var square := PackedVector2Array([
-		Vector2(-half, -half), Vector2(half, -half), Vector2(half, half), Vector2(-half, half)])
-	var tile_origin := global_position
-	for poly in _crumble_split(square, SPLIT_ROUNDS):
-		_spawn_shard(parent, tile_origin, poly, half)
-	_spawn_dust(parent, tile_origin)
+	var thickness := _plate_size * _unit_height
+	var plate := _Surface.new()
+	var broken := _Surface.new()
+	for t in range(0, triangles.size(), 3):
+		var corners: Array[Vector3] = []
+		var uvs: Array[Vector2] = []
+		for index in [triangles[t], triangles[t + 1], triangles[t + 2]]:
+			corners.append(Vector3(local[index].x, 0.0, local[index].y))
+			uvs.append(_uv(piece[index], half))
+		plate.triangle(corners[0], corners[1], corners[2], Vector3.UP, uvs[0], uvs[1], uvs[2])
+		var down := Vector3(0.0, -thickness, 0.0)
+		plate.triangle(corners[0] + down, corners[1] + down, corners[2] + down, Vector3.DOWN, uvs[0], uvs[1], uvs[2])
+	var winding := signf(_signed_area(local))
+	var edge_band := CRACK_GAP * _plate_size
+	for i in local.size():
+		var a := local[i]
+		var b := local[(i + 1) % local.size()]
+		var direction := (b - a).normalized()
+		var outward := Vector3(direction.y, 0.0, -direction.x) * winding
+		var a_top := Vector3(a.x, 0.0, a.y)
+		var b_top := Vector3(b.x, 0.0, b.y)
+		var a_bottom := a_top + Vector3(0.0, -thickness, 0.0)
+		var b_bottom := b_top + Vector3(0.0, -thickness, 0.0)
+		var on_rim := _on_rim(piece[i], piece[(i + 1) % piece.size()], half, edge_band)
+		var surface := plate if on_rim else broken
+		var uv_a := _uv(piece[i], half)
+		var uv_b := _uv(piece[(i + 1) % piece.size()], half)
+		surface.triangle(a_top, b_top, a_bottom, outward, uv_a, uv_b, uv_a)
+		surface.triangle(b_top, b_bottom, a_bottom, outward, uv_b, uv_b, uv_a)
+	var mesh := ArrayMesh.new()
+	plate.commit(mesh, _plate_material)
+	broken.commit(mesh, _get_broken_material())
+	var chunk := MeshInstance3D.new()
+	chunk.mesh = mesh
+	chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return chunk
 
-# Recursively cuts `poly` into smaller convex pieces: each round, every piece
-# has a SPLIT_CHANCE of being sliced in two by a random straight line through
-# roughly its own centre, and is otherwise left whole - which is what keeps
-# the final pieces unevenly sized instead of a uniform grid.
-static func _crumble_split(poly: PackedVector2Array, rounds: int) -> Array[PackedVector2Array]:
-	var polys: Array[PackedVector2Array] = [poly]
-	for _round in rounds:
-		var next: Array[PackedVector2Array] = []
-		for p in polys:
-			if p.size() >= 3 and randf() < SPLIT_CHANCE:
-				next.append_array(_split_polygon(p))
-			else:
-				next.append(p)
-		polys = next
-	return polys
+# Whether the edge a-b lies along the plate's own outer edge rather than a crack.
+static func _on_rim(a: Vector2, b: Vector2, half: float, band: float) -> bool:
+	for axis in 2:
+		for side in [-1.0, 1.0]:
+			if absf(a[axis] - side * half) < band and absf(b[axis] - side * half) < band:
+				return true
+	return false
 
-# Cuts a convex polygon in two with a single random line (Sutherland-Hodgman
-# clip against both half-planes of that line). The cut point is jittered off
-# the centroid so the two resulting pieces are unevenly sized rather than
-# always splitting a piece exactly down the middle.
-static func _split_polygon(poly: PackedVector2Array) -> Array[PackedVector2Array]:
-	var centroid := Vector2.ZERO
-	for p in poly:
-		centroid += p
-	centroid /= poly.size()
-	var radius := 0.0
-	for p in poly:
-		radius = maxf(radius, (p - centroid).length())
-	var dir := Vector2.from_angle(randf_range(0.0, PI))
-	var cut := centroid + Vector2(randf_range(-0.2, 0.2), randf_range(-0.2, 0.2)) * radius
-	var a := _clip_polygon(poly, cut, dir)
-	var b := _clip_polygon(poly, cut, -dir)
-	var result: Array[PackedVector2Array] = []
-	if a.size() >= 3:
-		result.append(a)
-	if b.size() >= 3:
-		result.append(b)
-	if result.is_empty():
-		result.append(poly)
-	return result
-
-# Keeps the part of `poly` on the side of the line through `p` (direction
-# `dir`) where cross(dir, vertex - p) >= 0, inserting a new vertex at each
-# edge that crosses the line.
-static func _clip_polygon(poly: PackedVector2Array, p: Vector2, dir: Vector2) -> PackedVector2Array:
-	var result := PackedVector2Array()
-	var n := poly.size()
-	for i in n:
-		var a := poly[i]
-		var b := poly[(i + 1) % n]
-		var side_a := dir.cross(a - p)
-		var side_b := dir.cross(b - p)
-		if side_a >= 0.0:
-			result.append(a)
-		if (side_a >= 0.0) != (side_b >= 0.0):
-			result.append(a.lerp(b, side_a / (side_a - side_b)))
-	return result
-
-# Builds and launches one chunk. `poly` is in tile-footprint-local space (XZ,
-# centred on the tile). The chunk is a small wrapper Node3D holding two
-# meshes - a textured "cap" (top+bottom, the plate's own worn finish) and an
-# untextured "edge" (the side walls, in BROKEN_EDGE_COLOR) - so the freshly
-# exposed break reads as raw stone rather than more of the painted top.
-func _spawn_shard(parent: Node, tile_origin: Vector3, poly: PackedVector2Array, half: float) -> void:
-	var centroid := Vector2.ZERO
-	for p in poly:
-		centroid += p
-	centroid /= poly.size()
-	var inset := PackedVector2Array()
-	for p in poly:
-		inset.append(centroid + (p - centroid) * (1.0 - SHARD_GAP))
-	var local_poly := PackedVector2Array()
-	for p in inset:
-		local_poly.append(p - centroid)
-	var thickness := _plate_size * SHARD_THICKNESS_RATIO
-
-	var chunk := Node3D.new()
-	chunk.position = tile_origin + Vector3(centroid.x, 0.0, centroid.y)
-	parent.add_child(chunk)
-
-	var cap := MeshInstance3D.new()
-	cap.mesh = _build_cap_mesh(local_poly, inset, thickness, half)
-	cap.material_override = _plate_material
-	chunk.add_child(cap)
-
-	var edge := MeshInstance3D.new()
-	edge.mesh = _build_edge_mesh(local_poly, thickness)
-	edge.material_override = _get_broken_material()
-	chunk.add_child(edge)
-
-	_animate_shard(chunk, centroid)
-
-# First holds the chunk in its cracked-but-assembled spot for CRACK_DURATION,
-# then lets it tumble away from the tile's own centre (so pieces nearer the
-# middle travel less, outer ones more) while it falls and shrinks away, and
-# finally frees itself.
-func _animate_shard(chunk: Node3D, centroid: Vector2) -> void:
-	var outward2 := centroid.normalized() if centroid.length() > 0.001 else Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)).normalized()
-	var drift := Vector3(outward2.x, 0.0, outward2.y) * OUTWARD * randf_range(0.7, 1.3)
-	drift.x += randf_range(-0.12, 0.12)
-	drift.z += randf_range(-0.12, 0.12)
-	drift.y = -FALL_DISTANCE * randf_range(0.8, 1.3)
-	var spin := Vector3(
-		randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)).normalized() \
-		* SPIN * randf_range(0.6, 1.3)
-	var start_pos := chunk.position
-	var start_rot := chunk.rotation
-	var tween := chunk.create_tween().set_parallel(true)
-	tween.tween_property(chunk, "position", start_pos + drift, FALL_DURATION)\
-		.set_delay(CRACK_DURATION).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tween.tween_property(chunk, "rotation", start_rot + spin, FALL_DURATION)\
-		.set_delay(CRACK_DURATION)
-	tween.tween_property(chunk, "scale", Vector3.ZERO, FALL_DURATION * 0.4)\
-		.set_delay(CRACK_DURATION + FALL_DURATION * 0.6)\
+# Crack: the piece trembles and, near the impact, sinks a little. Then it
+# waits its turn in the wave (pieces farther from the impact go later), drops
+# into the void while tipping away from the impact, and fades out.
+func _animate_chunk(chunk: MeshInstance3D, away: Vector2, wave: float) -> void:
+	var out := away.normalized() if away.length() > 0.001 else Vector2.from_angle(randf() * TAU)
+	var start := chunk.position
+	var dent := Vector3(0.0, -CRACK_DENT * _plate_size * (1.0 - wave), 0.0)
+	var shake := CRACK_SHAKE * _plate_size
+	var tween := chunk.create_tween()
+	const TREMBLES := 4
+	for step in TREMBLES:
+		var jitter := Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0)) * shake
+		tween.tween_property(chunk, "position", start + dent * float(step + 1) / TREMBLES + jitter, CRACK_DURATION / TREMBLES)
+	tween.tween_property(chunk, "position", start + dent, 0.0)
+	if wave > 0.0:
+		tween.tween_interval(WAVE_DELAY * wave)
+	var drift := Vector3(out.x, 0.0, out.y) * OUTWARD * _plate_size * randf_range(0.6, 1.4)
+	var drop := Vector3(0.0, -FALL_DISTANCE * _plate_size * randf_range(0.85, 1.2), 0.0)
+	tween.tween_property(chunk, "position", start + dent + drift + drop, FALL_DURATION)\
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tween.chain().tween_callback(chunk.queue_free)
-
-# The textured top+bottom faces of one chunk, in shard-local space (centred
-# on the chunk's own centroid, for clean rotation); `uv_src` carries the
-# matching points in tile-footprint space so the chunk samples the right
-# patch of the plate's own texture. Normals are written explicitly rather
-# than via generate_normals(), since cull_mode is disabled on the shared
-# material and so winding direction can't be relied on to say which way a
-# face is meant to point.
-static func _build_cap_mesh(poly: PackedVector2Array, uv_src: PackedVector2Array, thickness: float, half: float) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var n := poly.size()
-	# Fan-triangulated from vertex 0, which is only valid for a convex
-	# polygon - true of every chunk here, since cutting a convex polygon with
-	# a straight line always leaves two convex pieces.
-	for i in range(1, n - 1):
-		for j in [0, i, i + 1]:
-			st.set_normal(Vector3.UP)
-			st.set_uv(_uv(uv_src[j], half))
-			st.add_vertex(Vector3(poly[j].x, 0.0, poly[j].y))
-		for j in [0, i + 1, i]:
-			st.set_normal(Vector3.DOWN)
-			st.set_uv(_uv(uv_src[j], half))
-			st.add_vertex(Vector3(poly[j].x, -thickness, poly[j].y))
-	return st.commit()
-
-# The untextured side walls of one chunk - the exposed break surface, drawn
-# with BROKEN_EDGE_COLOR instead of the plate's texture.
-static func _build_edge_mesh(poly: PackedVector2Array, thickness: float) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var n := poly.size()
-	for i in n:
-		_add_wall_quad(st, poly[i], poly[(i + 1) % n], thickness)
-	return st.commit()
-
-static func _add_wall_quad(st: SurfaceTool, a: Vector2, b: Vector2, thickness: float) -> void:
-	# The wall's outward normal, found from its midpoint relative to the
-	# chunk's own centroid (the mesh's local origin) rather than from vertex
-	# winding, for the same reason _build_cap_mesh() sets normals by hand.
-	var mid := (a + b) * 0.5
-	var n2 := mid.normalized() if mid.length() > 0.001 else Vector2.RIGHT
-	var normal := Vector3(n2.x, 0.0, n2.y)
-	var a_top := Vector3(a.x, 0.0, a.y)
-	var b_top := Vector3(b.x, 0.0, b.y)
-	var a_bot := Vector3(a.x, -thickness, a.y)
-	var b_bot := Vector3(b.x, -thickness, b.y)
-	for v in [a_top, b_top, a_bot, b_top, b_bot, a_bot]:
-		st.set_normal(normal)
-		st.add_vertex(v)
+	# Turning about this axis tips the piece's impact-side edge down first.
+	var tip_axis := Vector3(-out.y, 0.0, out.x)
+	var tumble := Quaternion(tip_axis, SPIN * randf_range(0.6, 1.3)) \
+		* Quaternion(Vector3.UP, randf_range(-0.4, 0.4))
+	tween.parallel().tween_property(chunk, "quaternion", tumble, FALL_DURATION)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.parallel().tween_property(chunk, "transparency", 1.0, FALL_DURATION * (1.0 - FADE_START))\
+		.set_delay(FALL_DURATION * FADE_START)
+	tween.tween_callback(chunk.queue_free)
 
 # Maps a tile-footprint-space point (+/-half on each axis) onto the plate
 # texture's 0..1 UV range, assuming it is stretched flat across the footprint
@@ -398,38 +410,41 @@ static func _get_broken_material() -> StandardMaterial3D:
 	_broken_material = material
 	return material
 
-# A small burst of dust motes puffing up from the crack and fading out, to
-# sell "crumbling masonry" alongside the crack sound effect.
-func _spawn_dust(parent: Node, tile_origin: Vector3) -> void:
-	if _dust_mesh == null:
-		var quad := QuadMesh.new()
-		quad.size = Vector2.ONE * 0.09
-		var material := StandardMaterial3D.new()
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		material.albedo_color = DUST_COLOR
-		quad.material = material
-		_dust_mesh = quad
-	var particles := GPUParticles3D.new()
-	particles.amount = DUST_COUNT
-	particles.lifetime = DUST_LIFETIME
-	particles.one_shot = true
-	particles.explosiveness = 0.85
-	particles.draw_pass_1 = _dust_mesh
-	var process_material := ParticleProcessMaterial.new()
-	process_material.direction = Vector3.UP
-	process_material.spread = 60.0
-	process_material.initial_velocity_min = _plate_size * 0.3
-	process_material.initial_velocity_max = _plate_size * 0.9
-	process_material.gravity = Vector3(0.0, -1.2, 0.0)
-	process_material.scale_min = 0.5
-	process_material.scale_max = 1.4
-	particles.process_material = process_material
-	particles.position = tile_origin
-	parent.add_child(particles)
-	particles.emitting = true
-	particles.get_tree().create_timer(DUST_LIFETIME + CRACK_DURATION + 0.1).timeout.connect(particles.queue_free)
+# Triangles of one mesh surface, collected before it is committed.
+class _Surface:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+
+	func triangle(a: Vector3, b: Vector3, c: Vector3, normal: Vector3, uv_a: Vector2, uv_b: Vector2, uv_c: Vector2) -> void:
+		# Godot draws clockwise triangles as front faces; flip any whose
+		# winding disagrees with the normal it is meant to have.
+		if (b - a).cross(c - a).dot(normal) > 0.0:
+			var swap := b
+			b = c
+			c = swap
+			var swap_uv := uv_b
+			uv_b = uv_c
+			uv_c = swap_uv
+		vertices.append(a)
+		vertices.append(b)
+		vertices.append(c)
+		for i in 3:
+			normals.append(normal)
+		uvs.append(uv_a)
+		uvs.append(uv_b)
+		uvs.append(uv_c)
+
+	func commit(mesh: ArrayMesh, material: Material) -> void:
+		if vertices.is_empty():
+			return
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, material)
 
 static func _ease_out_back(x: float) -> float:
 	const C1 := 1.70158
@@ -581,6 +596,7 @@ static func _load_model() -> void:
 	var low := aabb.position * _unit_scale
 	var high := (aabb.position + aabb.size) * _unit_scale
 	_unit_top = -low.y if _unit_flip else high.y
+	_unit_height = absf(high.y - low.y)
 	_unit_center = Vector3((low.x + high.x) * 0.5, 0.0, (low.z + high.z) * 0.5)
 	if _unit_flip:
 		_unit_center.z = -_unit_center.z
