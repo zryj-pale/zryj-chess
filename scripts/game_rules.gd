@@ -6,6 +6,9 @@ const BLACK := "c"
 const KNIGHT: Array[Vector2i] = [Vector2i(1, 2), Vector2i(-1, 2), Vector2i(1, -2), Vector2i(-1, -2), Vector2i(2, 1), Vector2i(-2, 1), Vector2i(2, -1), Vector2i(-2, -1)]
 const DIAGONAL: Array[Vector2i] = [Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
 const STRAIGHT: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+# Boss "Mur": every "M" piece of one colour is a segment of a single wall that
+# always moves together (see _wall_steps()).
+const WALL := "M"
 
 static func other_color(color: String) -> String:
 	return BLACK if color == WHITE else WHITE
@@ -36,8 +39,16 @@ static func is_in_check(pieces: Array, board: Array[Vector2i], color: String, ca
 		if str(piece["type"]) == "K" and str(piece["color"]) == color:
 			king_pos = _position(piece)
 			break
+	var wall_checked := false
 	for piece in pieces:
-		if str(piece["color"]) != color and _attacks_square(pieces, board, piece, king_pos, cards, duck):
+		if str(piece["color"]) == color:
+			continue
+		if str(piece["type"]) == WALL:
+			# Every segment shares the same moves - one look covers the wall.
+			if wall_checked:
+				continue
+			wall_checked = true
+		if _attacks_square(pieces, board, piece, king_pos, cards, duck):
 			return true
 	return false
 
@@ -69,6 +80,11 @@ static func _attacks_square(pieces: Array, board: Array[Vector2i], piece: Dictio
 		"H":
 			var aligned := (delta.x == 0) != (delta.y == 0) or (delta != Vector2i.ZERO and absi(delta.x) == absi(delta.y))
 			return aligned and _ray_clear(pieces, board, from, target, cards, duck)
+		WALL:
+			for step in _wall_steps(pieces, board, str(piece["color"]), cards, duck):
+				if target in step["squares"]:
+					return true
+			return false
 	return target in attack_squares(pieces, board, piece, cards, duck)
 
 # Every square strictly between `from` and `target` is on the board, unblocked
@@ -111,6 +127,8 @@ static func is_legal_move(pieces: Array, board: Array[Vector2i], index: int, tar
 static func move_result(pieces: Array, board: Array[Vector2i], index: int, target: Vector2i, cards: Dictionary = {}, duck: Vector2i = Vector2i(-99, -99)) -> Array:
 	var moving: Dictionary = pieces[index]
 	var color := str(moving["color"])
+	if str(moving["type"]) == WALL:
+		return _wall_move_result(pieces, board, color, target - _position(moving), cards, duck)
 	var simulated: Array = pieces.duplicate(true)
 	var castle := find_castle_move(cards, pieces, board, index, target, duck)
 	if not castle.is_empty():
@@ -184,6 +202,9 @@ static func pseudo_moves(pieces: Array, board: Array[Vector2i], index: int, card
 			else:
 				result.append_array(_line_moves(pieces, board, start, color, DIAGONAL, cards, duck))
 		"W": result.append_array(_line_moves(pieces, board, start, color, STRAIGHT, cards, duck))
+		WALL:
+			for step in _wall_steps(pieces, board, color, cards, duck):
+				result.append(start + step["delta"])
 		"H":
 			result.append_array(_line_moves(pieces, board, start, color, STRAIGHT, cards, duck))
 			result.append_array(_line_moves(pieces, board, start, color, DIAGONAL, cards, duck))
@@ -210,6 +231,13 @@ static func pseudo_moves(pieces: Array, board: Array[Vector2i], index: int, card
 static func attack_squares(pieces: Array, board: Array[Vector2i], piece: Dictionary, cards: Dictionary = {}, duck: Vector2i = Vector2i(-99, -99)) -> Array[Vector2i]:
 	if CardHooks.is_piece_neutralized(cards, piece) or CardHooks.piece_gives_no_check(cards, piece):
 		return []
+	if str(piece["type"]) == WALL:
+		var crushed: Array[Vector2i] = []
+		for step in _wall_steps(pieces, board, str(piece["color"]), cards, duck):
+			for square in step["squares"]:
+				if not square in crushed:
+					crushed.append(square)
+		return crushed
 	if str(piece["type"]) != "P":
 		return pseudo_moves(pieces, board, pieces.find(piece), cards, duck)
 	var result: Array[Vector2i] = []
@@ -423,3 +451,106 @@ static func _bouncing_routes(pieces: Array, board: Array[Vector2i], start: Vecto
 			result.append(bounces + [next])
 			pos = next
 	return result
+
+## Where `color`'s wall segments ("M") stand.
+static func wall_segments(pieces: Array, color: String) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	for piece in pieces:
+		if str(piece["type"]) == WALL and str(piece["color"]) == color:
+			result.append(_position(piece))
+	return result
+
+# Boss "Mur": all of a colour's segments slide together like one rook - any
+# distance up, down or sideways, never rotating. Rules:
+#  - no segment may leave the board's outer bounds, but a segment may hang
+#    over a hole (or a missing square) as long as at least two segments (or
+#    every one left, if fewer) stand on real squares - at every step on the
+#    way, not just where it stops;
+#  - the duck, a piece of its own colour or an uncapturable piece stops it
+#    before that step, like a rook;
+#  - the step on which any segment lands on enemy pieces crushes all of them
+#    at once and ends the slide. Gaps left by captured segments neither crush
+#    nor support.
+# Returns one {"delta": Vector2i, "squares": Array[Vector2i]} per reachable
+# stop; "squares" are the real squares the segments would then stand on.
+static func _wall_steps(pieces: Array, board: Array[Vector2i], color: String, cards: Dictionary, duck: Vector2i) -> Array:
+	var steps: Array = []
+	var segments := wall_segments(pieces, color)
+	if segments.is_empty() or board.is_empty():
+		return steps
+	var on_board := {}
+	var min_corner := board[0]
+	var max_corner := board[0]
+	for square in board:
+		on_board[square] = true
+		min_corner = Vector2i(mini(min_corner.x, square.x), mini(min_corner.y, square.y))
+		max_corner = Vector2i(maxi(max_corner.x, square.x), maxi(max_corner.y, square.y))
+	var occupants := {}
+	for piece in pieces:
+		occupants[_position(piece)] = piece
+	var support_needed := mini(2, segments.size())
+	for direction in STRAIGHT:
+		var delta: Vector2i = direction
+		while true:
+			var squares: Array[Vector2i] = []
+			var crushes := false
+			var stopped := false
+			for segment in segments:
+				var square: Vector2i = segment + delta
+				if square.x < min_corner.x or square.x > max_corner.x or square.y < min_corner.y or square.y > max_corner.y:
+					stopped = true
+					break
+				if not on_board.has(square):
+					continue # hanging over a hole, held up by the rest
+				if CardHooks.is_square_blocked(cards, square, duck):
+					stopped = true
+					break
+				squares.append(square)
+				var occupant = occupants.get(square)
+				if occupant == null or (str(occupant["type"]) == WALL and str(occupant["color"]) == color):
+					continue # empty, or a square its own wall is just leaving
+				if str(occupant["color"]) == color or CardHooks.is_piece_neutralized(cards, occupant):
+					stopped = true
+					break
+				crushes = true
+			if stopped or squares.size() < support_needed:
+				break
+			steps.append({"delta": delta, "squares": squares})
+			if crushes:
+				break
+			delta += direction
+	return steps
+
+# move_result() for the wall: every segment shifts by `delta`, and everything
+# under a segment that lands on a real square is crushed.
+static func _wall_move_result(pieces: Array, board: Array[Vector2i], color: String, delta: Vector2i, cards: Dictionary, duck: Vector2i) -> Array:
+	var landing: Array[Vector2i] = []
+	for segment in wall_segments(pieces, color):
+		landing.append(segment + delta)
+	var victims: Array[int] = []
+	var crushed_kings := {}
+	for index in pieces.size():
+		var piece: Dictionary = pieces[index]
+		if str(piece["type"]) == WALL and str(piece["color"]) == color:
+			continue
+		if not _position(piece) in landing:
+			continue
+		if str(piece["color"]) == color or CardHooks.is_piece_neutralized(cards, piece):
+			return []
+		if str(piece["type"]) == "K":
+			var side := str(piece["color"])
+			crushed_kings[side] = int(crushed_kings.get(side, 0)) + 1
+		victims.append(index)
+	# The last king is never captured - mate ends the game instead.
+	for side in crushed_kings:
+		if king_count(pieces, side) - int(crushed_kings[side]) < 1:
+			return []
+	var simulated: Array = pieces.duplicate(true)
+	for piece in simulated:
+		if str(piece["type"]) == WALL and str(piece["color"]) == color:
+			piece["x"] = int(piece["x"]) + delta.x
+			piece["y"] = int(piece["y"]) + delta.y
+	victims.reverse()
+	for index in victims:
+		simulated.remove_at(index)
+	return [] if is_in_check(simulated, board, color, cards, duck) else simulated

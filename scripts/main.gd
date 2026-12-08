@@ -29,7 +29,18 @@ enum Stany { IDLE, GRAB, SELECT, PLACEMENT, DUCK, PROMOTION, HOLE_PLACEMENT }
 const OKNO = preload("res://scenes/okno_rzutu.tscn")
 const DUCK_TEXTURE = preload("res://assets/duck.png")
 const MAIN_MENU_BACKGROUND = preload("res://scenes/tlo_ekranu_glownego.tscn")
-const MATERIAL_VALUES := {"P": 1, "S": 2, "G": 2, "W": 4, "H": 6, "K": 6}
+const MATERIAL_VALUES := {"P": 1, "S": 2, "G": 2, "W": 4, "H": 6, "K": 6, "M": 4}
+# Local -> Boss fight. The player always takes white at the bottom; the boss
+# plays black (as bot_color) with its own army and its own boss card, which
+# carries its special rules. "army": "mirror" fields the player's own
+# loadout, flipped to the top.
+const BOSSES := [
+	{"name": "Bot", "card": "", "army": "mirror",
+		"description": "Zwykłe figury - twoje własne, w lustrzanym ustawieniu. Przewagę bierze z liczenia ruchów naprzód."},
+	{"name": "Mur", "card": "boss_mur",
+		"army": [["M", Vector2i(2, 1)], ["M", Vector2i(3, 1)], ["M", Vector2i(4, 1)], ["M", Vector2i(5, 1)]],
+		"description": "Cztery wieże złączone w jeden mur. Suną razem jak wieża i miażdżą wszystko, na czym staną. Zbij wszystkie 4 części - przegrywasz, gdy zostanie ci sam król albo gdy nie masz ruchu."},
+]
 const PROMOTION_CHOICES := ["H", "W", "G", "S"]
 const PROMOTION_LABELS := {"H": "Hetman", "W": "Wieża", "G": "Goniec", "S": "Skoczek"}
 # Green would be the chess convention, but these have to stay legible on BOTH
@@ -139,6 +150,8 @@ func sandbox_set_card(color: String, id: String, enabled: bool) -> void:
 func _ready() -> void:
 	sandbox = PozycjaOsobista.local_sandbox and not NetworkManager.is_online
 	PozycjaOsobista.local_sandbox = false
+	var boss_fight: bool = PozycjaOsobista.local_boss and not NetworkManager.is_online
+	PozycjaOsobista.local_boss = false
 	add_to_group("game_main")
 	_add_menu_background()
 	_init_tile_materials()
@@ -175,6 +188,8 @@ func _ready() -> void:
 		sandbox_ui = preload("res://scripts/sandbox_panel.gd").new()
 		sandbox_ui.game = self
 		add_child(sandbox_ui)
+	elif boss_fight:
+		_show_boss_picker()
 	else:
 		_show_loadout_picker()
 
@@ -390,6 +405,71 @@ func _begin_local_match(white_index: int, black_index: int) -> void:
 		dodaj(str(piece[0]), "b", piece[1])
 	for piece in black_loadout.get("ustawienie", []):
 		dodaj(str(piece[0]), "c", Vector2i(piece[1].x, 7 - piece[1].y))
+	_refresh_player_colors()
+	_refresh_match_tint()
+	start_local_match()
+
+func _show_boss_picker() -> void:
+	white_loadout_choice = 0 if PozycjaOsobista.loadout_has_king(0) else 1
+	var boss_choice := [0]
+	var picker := PanelContainer.new()
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	picker.add_child(vbox)
+	var title := Label.new()
+	title.text = "Boss fight - wybierz bossa i swój loadout"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+	var boss_row := HBoxContainer.new()
+	boss_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	boss_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(boss_row)
+	var description := Label.new()
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.custom_minimum_size = Vector2(380, 72)
+	var boss_buttons: Array[Button] = []
+	for i in BOSSES.size():
+		var button := Button.new()
+		button.text = str(BOSSES[i]["name"])
+		button.toggle_mode = true
+		button.custom_minimum_size = Vector2(90, 0)
+		button.pressed.connect(func():
+			boss_choice[0] = i
+			description.text = str(BOSSES[i]["description"])
+			for j in boss_buttons.size():
+				boss_buttons[j].button_pressed = j == i
+		)
+		boss_row.add_child(button)
+		boss_buttons.append(button)
+	boss_buttons[0].button_pressed = true
+	description.text = str(BOSSES[0]["description"])
+	vbox.add_child(description)
+	var loadout_buttons: Array[Button] = []
+	vbox.add_child(_build_loadout_row("Ty:", loadout_buttons, 0))
+	var start_button := Button.new()
+	start_button.text = "Walcz"
+	start_button.pressed.connect(func():
+		picker.queue_free()
+		_begin_boss_fight(BOSSES[boss_choice[0]], white_loadout_choice)
+	)
+	vbox.add_child(start_button)
+	add_child(picker)
+	_center_screen_control(picker, Vector2(420, 260))
+
+func _begin_boss_fight(boss: Dictionary, loadout_index: int) -> void:
+	var loadout: Dictionary = PozycjaOsobista.loadouts[loadout_index]
+	bot_color = "c"
+	active_cards = {"b": str(loadout.get("karta", "")), "c": str(boss["card"])}
+	player_nicknames = {"b": PozycjaOsobista.nickname, "c": str(boss["name"])}
+	_apply_active_cards_setup()
+	for piece in loadout.get("ustawienie", []):
+		dodaj(str(piece[0]), "b", piece[1])
+	if str(boss["army"]) == "mirror":
+		for piece in loadout.get("ustawienie", []):
+			dodaj(str(piece[0]), "c", Vector2i(piece[1].x, 7 - piece[1].y))
+	else:
+		for piece in boss["army"]:
+			dodaj(str(piece[0]), "c", piece[1])
 	_refresh_player_colors()
 	_refresh_match_tint()
 	start_local_match()
@@ -684,6 +764,9 @@ func ruch(figura, cel: Vector2i, from_network := false) -> bool:
 	return true
 
 func _apply_move(figura, cel: Vector2i) -> void:
+	if figura.typ == GameRules.WALL:
+		_apply_wall_move(figura, cel)
+		return
 	# Castling and knight_swap (both clients compute these identically and
 	# deterministically from the synced board state, so neither needs its
 	# own network message): detect them before figura actually moves.
@@ -717,6 +800,25 @@ func _apply_move(figura, cel: Vector2i) -> void:
 		_begin_promotion(figura, mover)
 		return
 	_continue_after_move(mover)
+
+# Boss "Mur": moving one segment moves them all by the same offset, and each
+# crushes whatever stands where it lands (GameRules._wall_move_result()).
+func _apply_wall_move(figura, cel: Vector2i) -> void:
+	var delta := cel - pozycja(figura)
+	var moves: Array = [] # [segment, target]
+	for segment in figury:
+		if segment.typ == GameRules.WALL and segment.kolor == figura.kolor:
+			moves.append([segment, pozycja(segment) + delta])
+	var crushed: Array = [] # [victim, segment landing on it]
+	for other in figury:
+		for move in moves:
+			if other != move[0] and other.typ != GameRules.WALL and pozycja(other) == move[1]:
+				crushed.append([other, move[0]])
+	for move in moves:
+		_przesun(move[0], move[1])
+	for pair in crushed:
+		zbicie(pair[0], pair[1])
+	_continue_after_move(kolor_posuniecia)
 
 func _begin_promotion(figura, mover: String) -> void:
 	promotion_pending = true
@@ -780,7 +882,13 @@ func _finish_after_move(mover: String) -> void:
 		if not GameRules.has_legal_move(_rules_pieces(), dostepne_pola, kolor_posuniecia, active_cards, duck_position):
 			koniec_gry(GameRules.other_color(kolor_posuniecia))
 	elif not GameRules.has_legal_move(_rules_pieces(), dostepne_pola, kolor_posuniecia, active_cards, duck_position):
-		koniec_gry(CardHooks.stalemate_winner(active_cards, kolor_posuniecia))
+		if not CardHooks.passes_when_stuck(active_cards, kolor_posuniecia):
+			koniec_gry(CardHooks.stalemate_winner(active_cards, kolor_posuniecia))
+			return
+		# A boxed-in boss just waits; the turn goes straight back.
+		koniec_tury()
+		if not GameRules.has_legal_move(_rules_pieces(), dostepne_pola, kolor_posuniecia, active_cards, duck_position):
+			koniec_gry(GameRules.other_color(kolor_posuniecia) if czy_szach(kolor_posuniecia) else CardHooks.stalemate_winner(active_cards, kolor_posuniecia))
 
 func _apply_tile(pole: Vector2i) -> void:
 	if sandbox:

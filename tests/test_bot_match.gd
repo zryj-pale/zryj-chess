@@ -89,5 +89,32 @@ func run() -> void:
 	check("bot moved and placed the duck", duck.kolor_posuniecia == "b" and not duck.duck_pending and duck.duck_position != Vector2i(6, 3) and duck.stoi_figura(duck.duck_position) == null)
 	duck.queue_free()
 	await process_frame
+
+	# Boss "Mur": the bot slides the whole wall and crushes a free queen.
+	var wall_army := [["M", Vector2i(2, 1)], ["M", Vector2i(3, 1)], ["M", Vector2i(4, 1)], ["M", Vector2i(5, 1)]]
+	var wall = await _new_match({"b": "", "c": "boss_mur"},
+		[["K", Vector2i(1, 6)], ["H", Vector2i(3, 4)], ["P", Vector2i(6, 6)]], wall_army)
+	wall.bot_osobowosc = {"czas_ms": 300, "losowosc": 0.0}
+	wall.kolor_posuniecia = "c"
+	await _wait_for_turn(wall, "b")
+	var segments_now: Array[Vector2i] = GameRules.wall_segments(wall._rules_pieces(), "c")
+	check("the wall moved as one and crushed the queen (%s)" % [segments_now], segments_now == [Vector2i(2, 4), Vector2i(3, 4), Vector2i(4, 4), Vector2i(5, 4)] and wall.figury.size() == 6)
+	wall.queue_free()
+	await process_frame
+
+	# A boxed-in wall (no columns beside it, holes below) passes its turn.
+	var boxed = await _new_match({"b": "", "c": "boss_mur"},
+		[["K", Vector2i(2, 6)], ["P", Vector2i(4, 6)]], wall_army)
+	var narrow: Array[Vector2i] = []
+	for square in boxed.dostepne_pola:
+		if square.x >= 2 and square.x <= 5 and square.y != 2:
+			narrow.append(square)
+	boxed.dostepne_pola = narrow
+	boxed.kolor_posuniecia = "b"
+	_play_any_legal_move(boxed, "b")
+	await process_frame
+	check("a stuck wall hands the turn straight back", boxed.kolor_posuniecia == "b" and not boxed.game_finished)
+	boxed.queue_free()
+	await process_frame
 	print("Bot match integration: ", failures, " failures")
 	quit(1 if failures else 0)

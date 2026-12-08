@@ -28,7 +28,29 @@ static func is_square_blocked(cards: Dictionary, square: Vector2i, duck_position
 static func win_condition_winner(cards: Dictionary, pieces: Array, board: Array[Vector2i], mover: String) -> String:
 	if CardRegistry.has(cards, mover, "racing_kings") and GameRules.reached_opposite_edge(pieces, board, mover):
 		return mover
+	for boss in [GameRules.WHITE, GameRules.BLACK]:
+		if not CardRegistry.has(cards, boss, "boss_mur"):
+			continue
+		# boss_mur: the wall falls once all its segments are captured, and the
+		# player falls once nothing but their king is left.
+		var hero := GameRules.other_color(boss)
+		if GameRules.wall_segments(pieces, boss).is_empty():
+			return hero
+		var hero_pieces := 0
+		var hero_kings := 0
+		for piece in pieces:
+			if str(piece["color"]) == hero:
+				hero_pieces += 1
+				if str(piece["type"]) == "K":
+					hero_kings += 1
+		if hero_kings > 0 and hero_pieces == hero_kings:
+			return boss
 	return ""
+
+## pass: may `color`, having no legal move, simply skip its turn instead of
+## being stalemated (boss_mur: a wall boxed in by holes just waits)?
+static func passes_when_stuck(cards: Dictionary, color: String) -> bool:
+	return CardRegistry.has(cards, color, "boss_mur")
 
 ## after_move: does the move that just landed require an extra input step
 ## before the turn can be considered finished (duck_chess: place the duck)?
@@ -54,6 +76,9 @@ static func after_move(cards: Dictionary, mover: String, context: Dictionary) ->
 ## or "" for a draw.
 static func stalemate_winner(cards: Dictionary, stalemated_color: String) -> String:
 	var other := GameRules.other_color(stalemated_color)
+	# boss_mur: a stalemated player loses to the wall.
+	if CardRegistry.has(cards, other, "boss_mur"):
+		return other
 	var stalled_has := CardRegistry.has(cards, stalemated_color, "pat_win")
 	var other_has := CardRegistry.has(cards, other, "pat_win")
 	if stalled_has and other_has:

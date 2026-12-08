@@ -19,6 +19,12 @@ const CARDS := {
 	"board_10x10": {"name": "Wielka plansza", "description": "Plansza może zostać rozszerzona aż do 10×10 zamiast standardowego 8×8.", "hooks": ["board_bounds"]},
 }
 
+# Boss-only rule sets. They work through the same hooks as cards, but are
+# never offered in loadouts, the sandbox or online - all_ids() skips them.
+const BOSS_CARDS := {
+	"boss_mur": {"name": "Mur", "description": "Cztery wieże złączone w jeden mur: suną razem i miażdżą wszystko, na czym staną. Zbij wszystkie 4 części, zanim zostanie ci sam król.", "hooks": ["win_condition", "stalemate", "pass"]},
+}
+
 static func all_ids() -> Array[String]:
 	var ids: Array[String] = []
 	for id in CARDS:
@@ -29,10 +35,10 @@ static func is_valid(id: String) -> bool:
 	return id.is_empty() or CARDS.has(id)
 
 static func display_name(id: String) -> String:
-	return str(CARDS.get(id, {}).get("name", "Brak karty"))
+	return str(CARDS.get(id, BOSS_CARDS.get(id, {})).get("name", "Brak karty"))
 
 static func description(id: String) -> String:
-	return str(CARDS.get(id, {}).get("description", "Bez aktywnej karty."))
+	return str(CARDS.get(id, BOSS_CARDS.get(id, {})).get("description", "Bez aktywnej karty."))
 
 static func has(cards: Dictionary, color: String, id: String) -> bool:
 	# Sandbox can enable several independent cards per side.

@@ -14,7 +14,7 @@ extends RefCounted
 
 const WIN := 100000
 const NO_DUCK := Vector2i(-99, -99)
-const PIECE_VALUES := {"P": 100, "S": 300, "G": 320, "W": 500, "H": 900, "K": 350}
+const PIECE_VALUES := {"P": 100, "S": 300, "G": 320, "W": 500, "H": 900, "K": 350, "M": 500}
 const PROMOTIONS := ["H", "S"]
 const QUIESCENCE_DEPTH := 4
 
@@ -143,6 +143,8 @@ func _search(pieces: Array, duck: Vector2i, color: String, depth: int, alpha: in
 		return _quiesce(pieces, duck, color, alpha, beta, ply, QUIESCENCE_DEPTH)
 	var moves := _moves(pieces, duck, color, false)
 	if moves.is_empty():
+		if CardHooks.passes_when_stuck(_cards, color):
+			return -_search(pieces, duck, GameRules.other_color(color), depth - 1, -beta, -alpha, ply + 1)
 		return _no_moves_score(pieces, duck, color, ply)
 	var best := -WIN * 2
 	for move in moves:
@@ -239,11 +241,19 @@ func _last_king(pieces: Array, color: String) -> Vector2i:
 func _moves(pieces: Array, duck: Vector2i, color: String, noisy_only: bool) -> Array:
 	var moves: Array = []
 	var edge := GameRules.edge_row(_board, color) if not _board.is_empty() else 0
+	var wall_done := false
 	for index in pieces.size():
 		var piece: Dictionary = pieces[index]
 		if str(piece["color"]) != color:
 			continue
 		var type := str(piece["type"])
+		if type == GameRules.WALL:
+			# One segment speaks for the whole wall - the others would only
+			# repeat the same moves.
+			if not wall_done:
+				wall_done = true
+				_wall_moves(pieces, duck, index, noisy_only, moves)
+			continue
 		var from := Vector2i(int(piece["x"]), int(piece["y"]))
 		var swaps := CardHooks.piece_swaps_on_contact(_cards, piece)
 		for target in GameRules.pseudo_moves(pieces, _board, index, _cards, duck):
@@ -268,6 +278,26 @@ func _moves(pieces: Array, duck: Vector2i, color: String, noisy_only: bool) -> A
 				moves.append({"from": from, "to": target, "promote": "", "result": result, "order": order})
 	moves.sort_custom(func(a, b): return a["order"] > b["order"])
 	return moves
+
+# The wall's moves, judged by everything it would crush at once.
+func _wall_moves(pieces: Array, duck: Vector2i, index: int, noisy_only: bool, moves: Array) -> void:
+	var from := Vector2i(int(pieces[index]["x"]), int(pieces[index]["y"]))
+	for target in GameRules.pseudo_moves(pieces, _board, index, _cards, duck):
+		var result := GameRules.move_result(pieces, _board, index, target, _cards, duck)
+		if result.is_empty():
+			continue
+		var captured := 0
+		if result.size() < pieces.size():
+			var left := {}
+			for piece in result:
+				left[Vector2i(int(piece["x"]), int(piece["y"]))] = true
+			for piece in pieces:
+				if str(piece["type"]) != GameRules.WALL and not left.has(Vector2i(int(piece["x"]), int(piece["y"]))):
+					captured += int(PIECE_VALUES.get(str(piece["type"]), 100))
+		if noisy_only and captured == 0:
+			continue
+		moves.append({"from": from, "to": target, "promote": "", "result": result,
+			"order": captured * 10 - 50 if captured > 0 else -10000})
 
 # Static evaluation from `color`'s point of view, in hundredths of a pawn.
 func _evaluate(pieces: Array, color: String) -> int:

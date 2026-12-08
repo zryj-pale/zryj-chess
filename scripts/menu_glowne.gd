@@ -266,16 +266,18 @@ func _on_lokalna_pressed() -> void:
 	if not is_instance_valid(local_picker):
 		local_picker = AcceptDialog.new()
 		local_picker.title = "Local — wybierz tryb"
-		local_picker.dialog_text = "Versus: mecz lokalny\nSandbox: swobodna plansza i kolekcja kart"
+		local_picker.dialog_text = "Versus: mecz lokalny\nSandbox: swobodna plansza i kolekcja kart\nBoss fight (test): walka z wybranym bossem"
 		local_picker.get_ok_button().text = "Wróć"
 		local_picker.add_button("Versus", true, "versus")
 		local_picker.add_button("Sandbox", true, "sandbox")
+		local_picker.add_button("Boss fight", true, "boss")
 		local_picker.custom_action.connect(_start_local_mode)
 		add_child(local_picker)
-	local_picker.popup_centered(Vector2i(360, 160))
+	local_picker.popup_centered(Vector2i(420, 180))
 
 func _start_local_mode(mode: StringName) -> void:
 	PozycjaOsobista.local_sandbox = mode == &"sandbox"
+	PozycjaOsobista.local_boss = mode == &"boss"
 	if PozycjaOsobista.local_sandbox:
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
 		return

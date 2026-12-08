@@ -32,6 +32,9 @@ var show_legal_moves := true
 var skip_intro := false
 # Only a hand-off from Local; never persisted or used by online games.
 var local_sandbox := false
+# Local -> Boss fight (test option): main.gd opens the boss picker instead of
+# the two-player loadout picker. Consumed by main.gd like local_sandbox.
+var local_boss := false
 
 func set_skip_intro(value: bool) -> void:
 	skip_intro = value

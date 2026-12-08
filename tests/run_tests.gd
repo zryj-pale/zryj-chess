@@ -17,6 +17,7 @@ func _init() -> void:
 		TestCards.run(),
 		TestNewCards.run(),
 		TestEngine.run(),
+		TestWall.run(),
 	]
 
 	var total_passed := 0

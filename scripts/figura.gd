@@ -48,7 +48,10 @@ const NAZWY = {
 	"Pc":"c_pionkler",
 	"Wc":"c_wieza",
 	"Hc":"c_hetman",
-	"Kc":"c_krol"
+	"Kc":"c_krol",
+	# Boss "Mur": its segments are drawn as rooks.
+	"Mb":"b_wieza",
+	"Mc":"c_wieza"
 	}
 
 const SLIDE_MIN_TIME := 0.16
