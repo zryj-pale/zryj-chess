@@ -78,8 +78,40 @@ var _lev_offset := Vector3.ZERO
 var _lev_basis := Basis.IDENTITY
 
 func _ready() -> void:
+	_utworz_segment_muru()
 	_posadz_modele()
 	_zastosuj_typ()
+
+# Boss "Mur": każdy segment to ścięty ostrosłup - kwadratowa podstawa, mniejszy
+# kwadrat u góry, ściany boczne to wysokie trapezy. Budowany w kodzie i
+# podpinany jak modele z plików, więc przechodzi przez ten sam pikselowy render.
+const MUR_DOL := 0.9 # bok podstawy, w polach
+const MUR_GORA := 0.55 # bok górnej ściany
+const MUR_WYSOKOSC := 0.95
+const DREWNO := preload("res://assets/skoczek czarny_wood texture.jpg")
+
+func _utworz_segment_muru() -> void:
+	# A cylinder with 4 sides is exactly a square frustum; Godot builds its
+	# faces, normals and UVs. Its corners sit on a circle, so the radius is
+	# half the diagonal, and a 45 degree turn lines the sides up with the board.
+	var bryla := CylinderMesh.new()
+	bryla.radial_segments = 4
+	bryla.rings = 1
+	bryla.bottom_radius = MUR_DOL * 0.5 * sqrt(2.0)
+	bryla.top_radius = MUR_GORA * 0.5 * sqrt(2.0)
+	bryla.height = MUR_WYSOKOSC
+	bryla.cap_bottom = false # never seen on the board
+	var material := StandardMaterial3D.new()
+	material.albedo_texture = DREWNO
+	bryla.material = material
+	var siatka := MeshInstance3D.new()
+	siatka.name = "Bryla"
+	siatka.mesh = bryla
+	siatka.rotation = Vector3(0.0, PI / 4.0, 0.0)
+	var model := Node3D.new()
+	model.name = "MurSegment"
+	model.add_child(siatka)
+	$Zawartosc.add_child(model)
 
 # Pozycja figury jest tym, co czyta logika szachowa, więc dryf płyty nie może jej
 # ruszać - dlatego przesuwa się tylko zawartość.
@@ -197,7 +229,8 @@ func _modele() -> Array[Node3D]:
 		$Zawartosc/PionekBialy, $Zawartosc/PionekCzarny,
 		$Zawartosc/KrolowaBiala, $Zawartosc/KrolowaCzarna,
 		$Zawartosc/KrolBialy, $Zawartosc/KrolCzarny,
-		$Zawartosc/GoniecBialy, $Zawartosc/GoniecCzarny]
+		$Zawartosc/GoniecBialy, $Zawartosc/GoniecCzarny,
+		$Zawartosc/MurSegment]
 
 # Czarny kolor dostaje model czarny, każdy inny biały - figura nigdy nie zostaje
 # bez bryły, nawet gdyby kiedyś doszedł typ bez własnego modelu.
@@ -213,6 +246,8 @@ func model_dla(typ_figury: String, kolor_figury: String) -> Node3D:
 			return $Zawartosc/KrolCzarny if kolor_figury == "c" else $Zawartosc/KrolBialy
 		"G":
 			return $Zawartosc/GoniecCzarny if kolor_figury == "c" else $Zawartosc/GoniecBialy
+		"M":
+			return get_node_or_null("Zawartosc/MurSegment")
 	return null
 
 func _zastosuj_typ() -> void:
