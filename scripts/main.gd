@@ -41,13 +41,13 @@ const BOSSES := [
 		"army": [["M", Vector2i(2, 1)], ["M", Vector2i(3, 1)], ["M", Vector2i(4, 1)], ["M", Vector2i(5, 1)]],
 		"description": "Cztery wieże złączone w jeden mur. Suną razem jak wieża i miażdżą wszystko, na czym staną. Zbij wszystkie 4 części - przegrywasz, gdy zostanie ci sam król albo gdy nie masz ruchu."},
 	{"name": "Kat", "card": "boss_kat", "music": "termofor",
-		"army": [["S", Vector2i(3, 6)]],
+		"army": [["S", Vector2i(3, 1)]],
 		"description": "Jedna figura - skoczek, bez armii. Jeśli na koniec twojej tury nie jesteś szachowany, Kat ścina twojego króla. Zbij go, zanim to zrobi."},
 	{"name": "Goniec Kolorów", "card": "boss_goniec_kolorow", "music": "termofor",
 		"army": [],
 		"description": "Sam goniec, bez armii. Rzuca monetą i od razu niszczy wszystkie pola przeciwnego koloru - razem z figurami, które na nich stały."},
 	{"name": "Horda", "card": "boss_horda", "music": "termofor",
-		"army": [["P", Vector2i(1, 5)], ["P", Vector2i(2, 5)], ["P", Vector2i(3, 5)], ["P", Vector2i(4, 5)], ["P", Vector2i(5, 5)], ["P", Vector2i(6, 5)]],
+		"army": [["P", Vector2i(1, 2)], ["P", Vector2i(2, 2)], ["P", Vector2i(3, 2)], ["P", Vector2i(4, 2)], ["P", Vector2i(5, 2)], ["P", Vector2i(6, 2)]],
 		"description": "Sześć pionów bez króla. Ich bicie nie usuwa twoich figur - zamienia je w kolejne piony hordy."},
 ]
 const PROMOTION_CHOICES := ["H", "W", "G", "S"]
@@ -515,7 +515,7 @@ func _begin_boss_fight(boss: Dictionary, loadout_index: int) -> void:
 # Returns true if that already decided the match.
 func _setup_boss_color_bishop() -> bool:
 	var coin_result := "reszka" if randi() % 2 == 0 else "orzeł"
-	var setup := GameRules.color_bishop_setup(dostepne_pola, coin_result)
+	var setup := GameRules.color_bishop_setup(_rules_pieces(), dostepne_pola, coin_result)
 	dodaj("G", "c", setup["bishop_at"])
 	for pole in setup["destroy"]:
 		var ofiara = stoi_figura(pole)

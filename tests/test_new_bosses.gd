@@ -27,14 +27,22 @@ static func run() -> TestSuite:
 	t.case("a stalemated player still loses to boss_kat", CardHooks.stalemate_winner(kat_cards, "b"), "c")
 
 	# --- boss_goniec_kolorow: coin flip picks a home colour and nukes the rest ---
-	var heads := GameRules.color_bishop_setup(board, "orzeł")
+	var heads := GameRules.color_bishop_setup([], board, "orzeł")
 	t.case("heads: the bishop starts on a light square", (heads["bishop_at"].x + heads["bishop_at"].y) % 2, 0)
 	t.check("heads: only dark squares are doomed", heads["destroy"].all(func(sq): return (sq.x + sq.y) % 2 == 1))
 	t.case("heads: exactly half the board is doomed", heads["destroy"].size(), 18)
 	t.check("heads: the bishop's own square survives", not heads["bishop_at"] in heads["destroy"])
-	var tails := GameRules.color_bishop_setup(board, "reszka")
+	t.case("heads: the bishop lands on the boss's own far edge, not the player's", heads["bishop_at"], Vector2i(1, 1))
+	var tails := GameRules.color_bishop_setup([], board, "reszka")
 	t.case("tails: the bishop starts on a dark square", (tails["bishop_at"].x + tails["bishop_at"].y) % 2, 1)
 	t.check("tails: only light squares are doomed", tails["destroy"].all(func(sq): return (sq.x + sq.y) % 2 == 0))
+	# --- and it skips a square some other piece already stands on ---
+	var crowded := GameRules.color_bishop_setup(_pieces([["K", "b", 1, 1]]), board, "orzeł")
+	t.check("a square someone's already standing on is skipped", crowded["bishop_at"] != Vector2i(1, 1))
+	t.case("the next free light square on that edge is used instead", crowded["bishop_at"], Vector2i(3, 1))
+	var packed_row := [["K", "b", 1, 1], ["P", "b", 3, 1], ["P", "b", 5, 1]]
+	var still_free := GameRules.color_bishop_setup(_pieces(packed_row), board, "orzeł")
+	t.case("with the whole far edge's light squares taken, it moves to the next row in", still_free["bishop_at"], Vector2i(2, 2))
 
 	# --- boss_horda: captures convert the victim instead of removing it ---
 	var horda_cards := {"b": "", "c": "boss_horda"}

@@ -336,10 +336,27 @@ static func initial_board() -> Array[Vector2i]:
 # colour off the board - whatever was standing on them included. Pure
 # square-bookkeeping only; the caller (main.gd) is the one that actually
 # removes any piece caught on a doomed square and plays the visuals.
-static func color_bishop_setup(board: Array[Vector2i], coin_result: String) -> Dictionary:
+# bishop_at is the first free square of the surviving colour, scanning from
+# the boss's own far edge (low y) so it never lands in the player's half and
+# never picks a square some already-placed piece is standing on - otherwise
+# it could land on an occupied square and simply fail to appear at all.
+# Vector2i(-99, -99) if every square of that colour is already taken.
+static func color_bishop_setup(pieces: Array, board: Array[Vector2i], coin_result: String) -> Dictionary:
 	var light_home := coin_result != "reszka"
-	var bishop_at := Vector2i(4, 4) if light_home else Vector2i(3, 4)
 	var doomed_parity := 1 if light_home else 0
+	var survive_parity := 1 - doomed_parity
+	var occupied := {}
+	for piece in pieces:
+		occupied[_position(piece)] = true
+	var bishop_at := Vector2i(-99, -99)
+	for y in range(1, 7):
+		for x in range(1, 7):
+			var square := Vector2i(x, y)
+			if (square.x + square.y) % 2 == survive_parity and square in board and not occupied.has(square):
+				bishop_at = square
+				break
+		if bishop_at != Vector2i(-99, -99):
+			break
 	var destroy: Array[Vector2i] = []
 	for square in board:
 		if (square.x + square.y) % 2 == doomed_parity:
