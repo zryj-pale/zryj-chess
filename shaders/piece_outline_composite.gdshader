@@ -13,6 +13,17 @@ uniform float triangle_opacity : hint_range(0.0, 1.0) = 0.28;
 // indestructible_pawns: brighten each edge toward a metal highlight instead
 // of darkening it, so the facets read as raised studs, not engraved lines.
 uniform bool triangle_highlight = false;
+// indestructible_pawns: a handful of plate seams drawn straight across UV.y,
+// independent of the mesh. The model's own triangle edges are too dense and
+// even everywhere (it's a faceted sphere, not a few flat panels) to ever read
+// as "welded plates" on their own - see triangle_highlight above for that.
+uniform bool steel_seams = false;
+const int STEEL_SEAM_COUNT = 4;
+const float STEEL_SEAM_START = 0.16;
+const float STEEL_SEAM_SPACING = 0.2;
+const float STEEL_SEAM_WIDTH = 0.01;
+const float STEEL_SEAM_DARKEN = 0.55;
+const float STEEL_SEAM_HIGHLIGHT = 0.4;
 uniform int radius : hint_range(1, 8) = 5;
 uniform float normal_threshold : hint_range(0.01, 1.0) = 0.12;
 uniform float internal_edge_opacity : hint_range(0.0, 1.0) = 1.0;
@@ -93,6 +104,18 @@ void fragment() {
 		} else {
 			model.rgb *= 1.0 - fine_edge * triangle_opacity;
 		}
+	}
+	if (steel_seams && model.a > 0.5) {
+		float groove = 0.0;
+		float ridge = 0.0;
+		for (int i = 0; i < STEEL_SEAM_COUNT; i++) {
+			float y = STEEL_SEAM_START + float(i) * STEEL_SEAM_SPACING;
+			float d = UV.y - y;
+			groove = max(groove, 1.0 - smoothstep(0.0, STEEL_SEAM_WIDTH, abs(d)));
+			ridge = max(ridge, 1.0 - smoothstep(0.0, STEEL_SEAM_WIDTH, abs(d - STEEL_SEAM_WIDTH * 2.2)));
+		}
+		model.rgb *= 1.0 - groove * STEEL_SEAM_DARKEN;
+		model.rgb *= 1.0 + ridge * STEEL_SEAM_HIGHLIGHT;
 	}
 	model.rgb = mix(model.rgb, vec3(0.0), internal_edge * internal_edge_opacity);
 	COLOR = model + outline * (1.0 - model.a);

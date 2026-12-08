@@ -20,10 +20,11 @@ const OUTLINE_RADIUS := 2 # source pixels; 1 final pixel before ink-preserving r
 const TRIANGLE_EDGES_ENABLED := true
 const TRIANGLE_EDGE_OPACITY := 0.28
 const TRIANGLE_EDGE_WIDTH := 0.4675 # source pixels on each side, before 2x reduction
-# indestructible_pawns: every triangle edge brightened hard instead of the
-# usual faint wood-grain darkening, so the model's own low-poly facets read as
-# a riveted steel frame rather than carved wood.
+# indestructible_pawns: every triangle edge brightened instead of the usual
+# faint wood-grain darkening, and drawn much wider, so the model's own
+# low-poly facets read as welded plate seams rather than carved wood grain.
 const STEEL_TRIANGLE_EDGE_OPACITY := 0.15
+const STEEL_TRIANGLE_EDGE_WIDTH := 1.1
 
 var capture: SubViewport
 var geometry_capture: SubViewport
@@ -101,7 +102,7 @@ func configure(model: Node3D, delicate_edges := false, wood_tint := Color.WHITE,
 		_triangle_material = ShaderMaterial.new()
 		_triangle_material.shader = GEOMETRY_DATA_SHADER
 		_triangle_material.set_shader_parameter("triangle_edges_only", true)
-		_triangle_material.set_shader_parameter("triangle_width", TRIANGLE_EDGE_WIDTH)
+		_triangle_material.set_shader_parameter("triangle_width", STEEL_TRIANGLE_EDGE_WIDTH if _steel else TRIANGLE_EDGE_WIDTH)
 		triangle_camera = Camera3D.new()
 		triangle_capture.add_child(triangle_camera)
 		triangle_camera.current = true
@@ -145,6 +146,7 @@ func _create_outline_pipeline() -> void:
 		triangle_opacity = 0.14
 	composite_material.set_shader_parameter("triangle_opacity", triangle_opacity)
 	composite_material.set_shader_parameter("triangle_highlight", _steel)
+	composite_material.set_shader_parameter("steel_seams", _steel)
 	if triangle_capture != null:
 		composite_material.set_shader_parameter("triangle_texture", triangle_capture.get_texture())
 	outline_composite = _canvas_pass("OutlineComposite160", SOURCE_RESOLUTION, capture.get_texture(), composite_material)
