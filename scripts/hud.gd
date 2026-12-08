@@ -14,6 +14,7 @@ func _process(_delta: float) -> void:
 	if not main:
 		return
 	if main.sandbox:
+		visible = true
 		bialy_label.text = ""
 		czarny_label.text = ""
 		bialy_label.modulate = AKTYWNY_KOLOR
@@ -21,6 +22,17 @@ func _process(_delta: float) -> void:
 		tura_label.text = "Sandbox — bez tur"
 		cards_label.text = "Aktywne karty: Białe %d · Czarne %d" % [main.active_cards["b"].size(), main.active_cards["c"].size()]
 		return
+	# The coin toss sets kolor_posuniecia only once it lands, but this HUD
+	# draws above that whole presentation (see PROJECT_KNOWLEDGE.md), so
+	# staying visible before coin_finished showed the "b" default as if the
+	# toss had already decided it - and, online, each side reaches
+	# coin_finished at a different real time (the host resolves instantly,
+	# the guest only after replaying the throw), so the two screens briefly
+	# disagreed. Hiding the whole HUD until the toss is truly over avoids both.
+	if not main.coin_finished:
+		visible = false
+		return
+	visible = true
 	var na_ruchu := str(main.kolor_posuniecia)
 	bialy_label.text = _wiersz_strony(main, "b")
 	czarny_label.text = _wiersz_strony(main, "c")

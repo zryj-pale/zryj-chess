@@ -17,7 +17,8 @@ const PANEL_WIDTH := 420.0
 
 var _root: Control
 var _panel: PanelContainer
-var _mute_check: CheckButton
+var _music_slider: HSlider
+var _sfx_slider: HSlider
 var _legal_moves_check: CheckButton
 var _skip_intro_check: CheckButton
 var _keybind_buttons := {} # action -> Button
@@ -76,10 +77,9 @@ func _build_ui() -> void:
 	box.add_child(title)
 	box.add_child(HSeparator.new())
 
-	_mute_check = CheckButton.new()
-	_mute_check.text = "Wycisz muzykę"
-	_mute_check.toggled.connect(func(value: bool): PozycjaOsobista.set_music_muted(value))
-	box.add_child(_mute_check)
+	_music_slider = _build_volume_slider(box, "Głośność muzyki", PozycjaOsobista.set_music_volume)
+	_sfx_slider = _build_volume_slider(box, "Głośność efektów", PozycjaOsobista.set_sfx_volume)
+
 	_skip_intro_check = CheckButton.new()
 	_skip_intro_check.text = "Pomijaj intro przed menu głównym"
 	_skip_intro_check.toggled.connect(PozycjaOsobista.set_skip_intro)
@@ -129,9 +129,22 @@ func _build_ui() -> void:
 	close_button.pressed.connect(close)
 	box.add_child(close_button)
 
+func _build_volume_slider(box: VBoxContainer, label_text: String, on_changed: Callable) -> HSlider:
+	var label := Label.new()
+	label.text = label_text
+	box.add_child(label)
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = 0.01
+	slider.value_changed.connect(on_changed)
+	box.add_child(slider)
+	return slider
+
 func open() -> void:
 	_capturing_action = ""
-	_mute_check.set_pressed_no_signal(PozycjaOsobista.music_muted)
+	_music_slider.set_value_no_signal(PozycjaOsobista.music_volume)
+	_sfx_slider.set_value_no_signal(PozycjaOsobista.sfx_volume)
 	_skip_intro_check.set_pressed_no_signal(PozycjaOsobista.skip_intro)
 	_legal_moves_check.set_pressed_no_signal(PozycjaOsobista.show_legal_moves)
 	_exit_button.visible = _current_match() != null

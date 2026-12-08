@@ -35,21 +35,26 @@ fov = 45.0
 [node name="zbicie" type="AudioStreamPlayer" parent="dzwiek" unique_id=1571709894]
 stream = ExtResource("4_choun")
 volume_db = -16.0
+bus = &"SFX"
 
 [node name="szach" type="AudioStreamPlayer" parent="dzwiek" unique_id=1010567910]
 stream = ExtResource("5_ya4ey")
 volume_db = -30.0
+bus = &"SFX"
 
 [node name="zakaz" type="AudioStreamPlayer" parent="dzwiek" unique_id=1771939743]
 stream = ExtResource("6_eb6dy")
 volume_db = -16.0
+bus = &"SFX"
 
 [node name="ruch" type="AudioStreamPlayer" parent="dzwiek" unique_id=310122937]
 stream = ExtResource("7_trceg")
 volume_db = -16.0
+bus = &"SFX"
 
 [node name="kruszenie" type="AudioStreamPlayer" parent="dzwiek"]
 stream = ExtResource("8_krszn")
 volume_db = -10.0
+bus = &"SFX"
 
 [node name="HUD" parent="." unique_id=2015962604 instance=ExtResource("hud_scene")]

@@ -3,7 +3,8 @@ extends Node
 const PROFILE_PATH := "user://profile.cfg"
 const PROFILE_SECTION := "player"
 const PROFILE_NICKNAME_KEY := "nickname"
-const PROFILE_MUSIC_MUTED_KEY := "music_muted"
+const PROFILE_MUSIC_VOLUME_KEY := "music_volume"
+const PROFILE_SFX_VOLUME_KEY := "sfx_volume"
 const PROFILE_LOADOUTS_KEY := "loadouts"
 const PROFILE_LEGAL_MOVES_KEY := "show_legal_moves"
 const PROFILE_KEYBINDS_KEY := "keybinds"
@@ -27,7 +28,8 @@ const REMAPPABLE_ACTIONS := {
 var loadouts: Array = []
 var editing_loadout_index := 0
 var nickname := ""
-var music_muted := false
+var music_volume := 1.0
+var sfx_volume := 1.0
 var show_legal_moves := true
 var skip_intro := false
 # Only a hand-off from Local; never persisted or used by online games.
@@ -63,7 +65,8 @@ func _ready() -> void:
 	_ensure_loadouts()
 	_capture_default_keybinds()
 	_load_profile()
-	_apply_music_mute()
+	_apply_music_volume()
+	_apply_sfx_volume()
 	_apply_keybinds()
 
 func _ensure_loadouts() -> void:
@@ -151,15 +154,28 @@ func keybind_label(action: String) -> String:
 		return "—"
 	return OS.get_keycode_string(keycode)
 
-func set_music_muted(value: bool) -> void:
-	music_muted = value
-	_apply_music_mute()
+func set_music_volume(value: float) -> void:
+	music_volume = clampf(value, 0.0, 1.0)
+	_apply_music_volume()
 	_save_profile()
 
-func _apply_music_mute() -> void:
-	var bus_index := AudioServer.get_bus_index("Music")
-	if bus_index != -1:
-		AudioServer.set_bus_mute(bus_index, music_muted)
+func set_sfx_volume(value: float) -> void:
+	sfx_volume = clampf(value, 0.0, 1.0)
+	_apply_sfx_volume()
+	_save_profile()
+
+func _apply_music_volume() -> void:
+	_apply_bus_volume("Music", music_volume)
+
+func _apply_sfx_volume() -> void:
+	_apply_bus_volume("SFX", sfx_volume)
+
+func _apply_bus_volume(bus_name: String, value: float) -> void:
+	var bus_index := AudioServer.get_bus_index(bus_name)
+	if bus_index == -1:
+		return
+	AudioServer.set_bus_mute(bus_index, value <= 0.0)
+	AudioServer.set_bus_volume_db(bus_index, linear_to_db(maxf(value, 0.0001)))
 
 func set_nickname(value: String) -> bool:
 	var cleaned := value.strip_edges()
@@ -190,7 +206,8 @@ func _load_profile() -> void:
 	var profile := ConfigFile.new()
 	if profile.load(PROFILE_PATH) == OK:
 		nickname = str(profile.get_value(PROFILE_SECTION, PROFILE_NICKNAME_KEY, "")).strip_edges()
-		music_muted = bool(profile.get_value(PROFILE_SECTION, PROFILE_MUSIC_MUTED_KEY, false))
+		music_volume = float(profile.get_value(PROFILE_SECTION, PROFILE_MUSIC_VOLUME_KEY, 1.0))
+		sfx_volume = float(profile.get_value(PROFILE_SECTION, PROFILE_SFX_VOLUME_KEY, 1.0))
 		show_legal_moves = bool(profile.get_value(PROFILE_SECTION, PROFILE_LEGAL_MOVES_KEY, true))
 		skip_intro = bool(profile.get_value(PROFILE_SECTION, "skip_intro", false))
 		var saved_keybinds = profile.get_value(PROFILE_SECTION, PROFILE_KEYBINDS_KEY, {})
@@ -212,7 +229,8 @@ func _load_profile() -> void:
 func _save_profile() -> void:
 	var profile := ConfigFile.new()
 	profile.set_value(PROFILE_SECTION, PROFILE_NICKNAME_KEY, nickname)
-	profile.set_value(PROFILE_SECTION, PROFILE_MUSIC_MUTED_KEY, music_muted)
+	profile.set_value(PROFILE_SECTION, PROFILE_MUSIC_VOLUME_KEY, music_volume)
+	profile.set_value(PROFILE_SECTION, PROFILE_SFX_VOLUME_KEY, sfx_volume)
 	profile.set_value(PROFILE_SECTION, PROFILE_LEGAL_MOVES_KEY, show_legal_moves)
 	profile.set_value(PROFILE_SECTION, "skip_intro", skip_intro)
 	profile.set_value(PROFILE_SECTION, PROFILE_KEYBINDS_KEY, keybinds)
