@@ -74,6 +74,12 @@ static var _unit_flip := false # see _load_model()
 static var _unit_height := 0.1 # the plate's thickness once scaled to a 1.0-wide cell
 # Footprint (in 1.0-wide cell units, centred) -> UV of the plate's top face.
 static var _top_uv_map := Transform2D(Vector2.RIGHT, Vector2.DOWN, Vector2(0.5, 0.5))
+# Per side wall (see _rim_side()): (along the wall, height) -> UV.
+static var _side_uv_maps := {}
+# How far the plate's top and bottom faces reach, as a fraction of its width:
+# the model is a frustum, its walls sloping between the two.
+static var _unit_top_reach := 1.0
+static var _unit_bottom_reach := 1.0
 static var _materials := {} # bool (is_light) -> StandardMaterial3D
 
 # Entrance animation: a tile placed mid-match rises up out of the void
@@ -309,9 +315,11 @@ static func _signed_area(poly: PackedVector2Array) -> float:
 	return area * 0.5
 
 # One piece as a full-thickness slab of the plate, in piece-local space
-# (centred on its own centroid, for clean tumbling). Top, bottom and the walls
-# that were the plate's own outer edge wear the plate's material; the walls
-# along the cracks wear BROKEN_EDGE_COLOR.
+# (centred on its own centroid, for clean tumbling). `piece` is cut from the
+# plate's full width; its top and bottom are drawn in to the plate's own top
+# and bottom widths, so the walls that were the plate's outer edge keep its
+# slope. Those, the top and the bottom wear the plate's material with the
+# plate's own UVs; the walls along the cracks wear BROKEN_EDGE_COLOR.
 func _build_chunk(piece: PackedVector2Array, centroid: Vector2) -> MeshInstance3D:
 	var local := PackedVector2Array()
 	for p in piece:
@@ -319,36 +327,46 @@ func _build_chunk(piece: PackedVector2Array, centroid: Vector2) -> MeshInstance3
 	var triangles := Geometry2D.triangulate_polygon(local)
 	if triangles.is_empty():
 		return null
-	var half := _plate_size * 0.5
 	var thickness := _plate_size * _unit_height
+	var tops: Array[Vector3] = []
+	var bottoms: Array[Vector3] = []
+	for p in piece:
+		var top := p * _unit_top_reach - centroid
+		var bottom := p * _unit_bottom_reach - centroid
+		tops.append(Vector3(top.x, 0.0, top.y))
+		bottoms.append(Vector3(bottom.x, -thickness, bottom.y))
 	var plate := _Surface.new()
 	var broken := _Surface.new()
 	for t in range(0, triangles.size(), 3):
-		var corners: Array[Vector3] = []
-		var uvs: Array[Vector2] = []
-		for index in [triangles[t], triangles[t + 1], triangles[t + 2]]:
-			corners.append(Vector3(local[index].x, 0.0, local[index].y))
-			uvs.append(_uv(piece[index], half))
-		plate.triangle(corners[0], corners[1], corners[2], Vector3.UP, uvs[0], uvs[1], uvs[2])
-		var down := Vector3(0.0, -thickness, 0.0)
-		plate.triangle(corners[0] + down, corners[1] + down, corners[2] + down, Vector3.DOWN, uvs[0], uvs[1], uvs[2])
+		var a := triangles[t]
+		var b := triangles[t + 1]
+		var c := triangles[t + 2]
+		plate.triangle(tops[a], tops[b], tops[c], Vector3.UP,
+			_top_uv(piece[a] * _unit_top_reach), _top_uv(piece[b] * _unit_top_reach), _top_uv(piece[c] * _unit_top_reach))
+		plate.triangle(bottoms[a], bottoms[b], bottoms[c], Vector3.DOWN,
+			_top_uv(piece[a]), _top_uv(piece[b]), _top_uv(piece[c]))
 	var winding := signf(_signed_area(local))
+	var half := _plate_size * 0.5
 	var edge_band := CRACK_GAP * _plate_size
-	for i in local.size():
-		var a := local[i]
-		var b := local[(i + 1) % local.size()]
-		var direction := (b - a).normalized()
+	for i in piece.size():
+		var j := (i + 1) % piece.size()
+		var direction := (local[j] - local[i]).normalized()
 		var outward := Vector3(direction.y, 0.0, -direction.x) * winding
-		var a_top := Vector3(a.x, 0.0, a.y)
-		var b_top := Vector3(b.x, 0.0, b.y)
-		var a_bottom := a_top + Vector3(0.0, -thickness, 0.0)
-		var b_bottom := b_top + Vector3(0.0, -thickness, 0.0)
-		var on_rim := _on_rim(piece[i], piece[(i + 1) % piece.size()], half, edge_band)
-		var surface := plate if on_rim else broken
-		var uv_a := _uv(piece[i], half)
-		var uv_b := _uv(piece[(i + 1) % piece.size()], half)
-		surface.triangle(a_top, b_top, a_bottom, outward, uv_a, uv_b, uv_a)
-		surface.triangle(b_top, b_bottom, a_bottom, outward, uv_b, uv_b, uv_a)
+		var normal := (tops[j] - tops[i]).cross(bottoms[i] - tops[i]).normalized()
+		if normal.dot(outward) < 0.0:
+			normal = -normal
+		var side := _rim_edge_side(piece[i], piece[j], half, edge_band)
+		if side < 0:
+			var none := Vector2.ZERO
+			broken.triangle(tops[i], tops[j], bottoms[i], normal, none, none, none)
+			broken.triangle(tops[j], bottoms[j], bottoms[i], normal, none, none, none)
+			continue
+		var uv_top_i := _side_uv(side, piece[i] * _unit_top_reach, 0.0)
+		var uv_top_j := _side_uv(side, piece[j] * _unit_top_reach, 0.0)
+		var uv_bottom_i := _side_uv(side, piece[i] * _unit_bottom_reach, -thickness)
+		var uv_bottom_j := _side_uv(side, piece[j] * _unit_bottom_reach, -thickness)
+		plate.triangle(tops[i], tops[j], bottoms[i], normal, uv_top_i, uv_top_j, uv_bottom_i)
+		plate.triangle(tops[j], bottoms[j], bottoms[i], normal, uv_top_j, uv_bottom_j, uv_bottom_i)
 	var mesh := ArrayMesh.new()
 	plate.commit(mesh, _plate_material)
 	broken.commit(mesh, _get_broken_material())
@@ -357,13 +375,23 @@ func _build_chunk(piece: PackedVector2Array, centroid: Vector2) -> MeshInstance3
 	chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return chunk
 
-# Whether the edge a-b lies along the plate's own outer edge rather than a crack.
-static func _on_rim(a: Vector2, b: Vector2, half: float, band: float) -> bool:
+# Which side of the plate's outer edge (see _rim_side()) the edge a-b runs
+# along, or -1 for a crack.
+static func _rim_edge_side(a: Vector2, b: Vector2, half: float, band: float) -> int:
 	for axis in 2:
-		for side in [-1.0, 1.0]:
-			if absf(a[axis] - side * half) < band and absf(b[axis] - side * half) < band:
-				return true
-	return false
+		for toward in [-1.0, 1.0]:
+			if absf(a[axis] - toward * half) < band and absf(b[axis] - toward * half) < band:
+				return axis * 2 + (1 if toward > 0.0 else 0)
+	return -1
+
+# UV of a point on the plate's top face, from its footprint position.
+func _top_uv(at: Vector2) -> Vector2:
+	return _top_uv_map * (at / _plate_size)
+
+# UV of a point on side wall `side`, from its footprint position and height.
+func _side_uv(side: int, at: Vector2, height: float) -> Vector2:
+	var map: Transform2D = _side_uv_maps.get(side, _top_uv_map)
+	return map * _side_coords(side, at / _plate_size, height / _plate_size)
 
 # Crack: the piece trembles and, near the impact, sinks a little. Then it
 # waits its turn in the wave (pieces farther from the impact go later), drops
@@ -394,12 +422,6 @@ func _animate_chunk(chunk: MeshInstance3D, away: Vector2, wave: float) -> void:
 	tween.parallel().tween_property(chunk, "transparency", 1.0, FALL_DURATION * (1.0 - FADE_START))\
 		.set_delay(FALL_DURATION * FADE_START)
 	tween.tween_callback(chunk.queue_free)
-
-# Maps a tile-footprint-space point (+/-half on each axis) onto the same
-# patch of the plate texture the plate's own top face shows (see
-# _fit_top_uv()), so a piece looks exactly like the part of the plate it was.
-static func _uv(p: Vector2, half: float) -> Vector2:
-	return _top_uv_map * (p / (half * 2.0))
 
 static func _get_broken_material() -> StandardMaterial3D:
 	if _broken_material != null:
@@ -602,15 +624,16 @@ static func _load_model() -> void:
 	_unit_center = Vector3((low.x + high.x) * 0.5, 0.0, (low.z + high.z) * 0.5)
 	if _unit_flip:
 		_unit_center.z = -_unit_center.z
-	_fit_top_uv()
+	_fit_plate_uv()
 	scene.free()
 
 # The model is unwrapped like a cube net, so its top face shows only a small
-# patch of the texture - which is what gives the plates their soft look. The
-# pieces of a collapsing plate have to sample that same patch: three corners
-# of the top face, placed the way create() places the plate, give the affine
-# map from footprint position to UV.
-static func _fit_top_uv() -> void:
+# patch of the texture - which is what gives the plates their soft look - and
+# each sloped side wall a patch of its own. The pieces of a collapsing plate
+# have to sample those same patches, and slope their outer walls the same
+# way: the model, placed the way create() places the plate, gives the top and
+# bottom widths and, per face, the affine map from position to UV.
+static func _fit_plate_uv() -> void:
 	var arrays := _mesh.surface_get_arrays(0)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	if arrays[Mesh.ARRAY_TEX_UV] == null or vertices.is_empty():
@@ -618,6 +641,7 @@ static func _fit_top_uv() -> void:
 	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	var placed: Array[Vector3] = []
 	var top := -INF
+	var bottom := INF
 	for vertex in vertices:
 		var scaled := vertex * _unit_scale
 		if _unit_flip:
@@ -625,29 +649,60 @@ static func _fit_top_uv() -> void:
 		var at := scaled - Vector3(_unit_center.x, _unit_top, _unit_center.z)
 		placed.append(at)
 		top = maxf(top, at.y)
-	# A triangle lying wholly on the top face - not just any vertex up there,
-	# since the side faces' own vertices share the top edge with other UVs.
+		bottom = minf(bottom, at.y)
+	var top_half := 0.0
+	var bottom_half := 0.0
+	for at in placed:
+		var reach := maxf(absf(at.x), absf(at.z))
+		if absf(at.y - top) < 0.0001:
+			top_half = maxf(top_half, reach)
+		elif absf(at.y - bottom) < 0.0001:
+			bottom_half = maxf(bottom_half, reach)
+	if top_half > 0.0 and bottom_half > 0.0:
+		_unit_top_reach = top_half / 0.5
+		_unit_bottom_reach = bottom_half / 0.5
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 	if indices.is_empty():
 		for i in vertices.size():
 			indices.append(i)
-	var corners: Array[int] = []
+	# Whole triangles, not loose vertices: faces meeting at an edge share its
+	# positions but not its UVs.
 	for t in range(0, indices.size() - 2, 3):
-		var triangle := [indices[t], indices[t + 1], indices[t + 2]]
-		var flat := true
+		var triangle: Array[int] = [indices[t], indices[t + 1], indices[t + 2]]
+		var heights: Array[float] = []
+		var middle := Vector3.ZERO
 		for i in triangle:
-			flat = flat and absf(placed[i].y - top) < 0.0001
-		if flat:
-			corners.assign(triangle)
-			break
-	if corners.size() < 3:
-		return
-	var f0 := Vector2(placed[corners[0]].x, placed[corners[0]].z)
-	var spans := Transform2D(Vector2(placed[corners[1]].x, placed[corners[1]].z) - f0,
-		Vector2(placed[corners[2]].x, placed[corners[2]].z) - f0, Vector2.ZERO)
-	var uv_spans := Transform2D(uvs[corners[1]] - uvs[corners[0]], uvs[corners[2]] - uvs[corners[0]], Vector2.ZERO)
+			heights.append(placed[i].y)
+			middle += placed[i] / 3.0
+		var on_top := true
+		for height in heights:
+			on_top = on_top and absf(height - top) < 0.0001
+		if on_top:
+			_top_uv_map = _fit_affine(triangle, placed, uvs, func(at: Vector3) -> Vector2: return Vector2(at.x, at.z))
+			continue
+		if heights.max() - heights.min() < 0.0001:
+			continue # the bottom face
+		var side := _rim_side(Vector2(middle.x, middle.z))
+		if not _side_uv_maps.has(side):
+			_side_uv_maps[side] = _fit_affine(triangle, placed, uvs, func(at: Vector3) -> Vector2: return _side_coords(side, Vector2(at.x, at.z), at.y))
+
+static func _fit_affine(triangle: Array[int], placed: Array[Vector3], uvs: PackedVector2Array, coords: Callable) -> Transform2D:
+	var p0: Vector2 = coords.call(placed[triangle[0]])
+	var spans := Transform2D(coords.call(placed[triangle[1]]) - p0, coords.call(placed[triangle[2]]) - p0, Vector2.ZERO)
+	var uv_spans := Transform2D(uvs[triangle[1]] - uvs[triangle[0]], uvs[triangle[2]] - uvs[triangle[0]], Vector2.ZERO)
 	var linear := uv_spans * spans.affine_inverse()
-	_top_uv_map = Transform2D(linear.x, linear.y, uvs[corners[0]] - linear.basis_xform(f0))
+	return Transform2D(linear.x, linear.y, uvs[triangle[0]] - linear.basis_xform(p0))
+
+# Which of the plate's four sides a footprint point lies toward: 0/1 = -x/+x,
+# 2/3 = -z/+z.
+static func _rim_side(at: Vector2) -> int:
+	if absf(at.x) >= absf(at.y):
+		return 0 if at.x < 0.0 else 1
+	return 2 if at.y < 0.0 else 3
+
+# A point on side wall `side`, as (position along the wall, height).
+static func _side_coords(side: int, footprint: Vector2, height: float) -> Vector2:
+	return Vector2(footprint.y if side < 2 else footprint.x, height)
 
 static func _find_mesh_instance(node: Node) -> MeshInstance3D:
 	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
