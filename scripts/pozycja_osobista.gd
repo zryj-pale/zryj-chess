@@ -46,11 +46,6 @@ func set_skip_intro(value: bool) -> void:
 var keybinds := {}
 var default_keybinds := {}
 
-# Transient hand-off to scenes/wynik.tscn - never persisted. main.gd fills
-# these in right before changing to that scene.
-var last_result_message := ""
-var last_result_big_text := ""
-
 var ustawienie: Array:
 	get:
 		return loadouts[editing_loadout_index]["ustawienie"]

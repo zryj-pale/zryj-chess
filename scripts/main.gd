@@ -52,6 +52,9 @@ const PLACE_HINT_COLOR := Color(1.0, 0.82, 0.2, 0.6)
 const HINT_Y := 0.02 # a hair above the tile plane, so the quad wins the depth test
 const HINT_SIZE := 0.88 # slightly inset, so neighbouring hints stay visually separate
 const HINT_KEY_STALE := "!stale" # sentinel _hint_signature() can never return
+# Seconds the final position shows on its own before the result bar appears
+# (counted from the end of the last slide).
+const RESULT_DELAY := 0.5
 
 var stan := Stany.IDLE
 var figury: Array = []
@@ -607,11 +610,8 @@ func _cancel_grab() -> void:
 # result screen instead of waiting for a move that will never come. Locally
 # there is no winner to declare, so it just drops back to the menu.
 func opusc_mecz() -> void:
-	if game_finished:
-		return
-	if NetworkManager.is_online and not my_color.is_empty():
+	if not game_finished and NetworkManager.is_online and not my_color.is_empty():
 		koniec_gry(GameRules.other_color(my_color))
-		return
 	game_finished = true
 	if NetworkManager.is_online:
 		NetworkManager.reset()
@@ -966,10 +966,11 @@ func _on_network_action(action: Dictionary) -> void:
 			koniec_gry(str(action.get("winner", "")), true)
 
 func _on_player_disconnected(_reason: String) -> void:
-	if not game_finished:
-		game_finished = true
-		NetworkManager.reset()
-		get_tree().change_scene_to_file("res://scenes/menu glowne.tscn")
+	if game_finished:
+		return # the room closing after the result is expected
+	_end_board_play()
+	NetworkManager.reset()
+	_show_result("Przeciwnik rozłączył się", "")
 
 func moze_ruszyc(figura, cel: Vector2i) -> bool:
 	var pieces := _rules_pieces()
@@ -1300,7 +1301,7 @@ func koniec_gry(kolor_wygranej := "", from_network := false) -> void:
 		return
 	if game_finished:
 		return
-	game_finished = true
+	_end_board_play()
 	if NetworkManager.is_online:
 		if not from_network:
 			NetworkManager.submit_action({"type": "game_over", "winner": kolor_wygranej})
@@ -1308,21 +1309,68 @@ func koniec_gry(kolor_wygranej := "", from_network := false) -> void:
 			NetworkManager.close_room()
 		else:
 			NetworkManager.reset()
-	_prepare_result_screen(kolor_wygranej)
-	get_tree().change_scene_to_file("res://scenes/wynik.tscn")
-
-# Placeholder result screen: online shows a big "W FAPS"/"L FAPS" from this
-# viewer's own perspective (win or lose), local versus just names the
-# winner - both players are watching the same screen, so there's no "you"
-# to call out.
-func _prepare_result_screen(kolor_wygranej: String) -> void:
+	# Online shows a big "W FAPS"/"L FAPS" from this viewer's own perspective;
+	# local just names the winner - both players watch the same screen, so
+	# there's no "you" to call out.
 	if kolor_wygranej.is_empty():
-		PozycjaOsobista.last_result_message = "Remis"
-		PozycjaOsobista.last_result_big_text = ""
-		return
-	var winner_nick := str(player_nicknames.get(kolor_wygranej, ""))
-	PozycjaOsobista.last_result_message = winner_nick + " wygrywa"
-	if NetworkManager.is_online:
-		PozycjaOsobista.last_result_big_text = "W FAPS" if kolor_wygranej == my_color else "L FAPS"
+		_show_result("Remis", "")
 	else:
-		PozycjaOsobista.last_result_big_text = ""
+		var big := ""
+		if NetworkManager.is_online:
+			big = "W FAPS" if kolor_wygranej == my_color else "L FAPS"
+		_show_result(str(player_nicknames.get(kolor_wygranej, "")) + " wygrywa", big)
+
+# The match is over: the board stays up exactly as it ended, but nothing on it
+# can be touched any more (_process stops reading input once game_finished).
+func _end_board_play() -> void:
+	game_finished = true
+	_cancel_grab()
+	promotion_picker.visible = false
+	if coin_window:
+		coin_window.queue_free()
+		coin_window = null
+
+# The result sits in a bar along the bottom over the final position, and only
+# "Powrót do menu" leaves it. It waits for the last move's slide and smoke to
+# finish, so that move is seen before the verdict covers anything.
+func _show_result(message: String, big_text: String) -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 10
+	add_child(layer)
+	var bar := PanelContainer.new()
+	bar.visible = false
+	layer.add_child(bar)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 28)
+	bar.add_child(row)
+	var message_label := Label.new()
+	message_label.text = message
+	message_label.add_theme_font_size_override("font_size", 24)
+	message_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(message_label)
+	if not big_text.is_empty():
+		var big_label := Label.new()
+		big_label.text = big_text
+		big_label.add_theme_font_size_override("font_size", 36)
+		big_label.modulate = Color(0.3, 1.0, 0.3) if big_text.begins_with("W") else Color(1.0, 0.3, 0.3)
+		row.add_child(big_label)
+	var back_button := Button.new()
+	back_button.text = "Powrót do menu"
+	back_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/menu glowne.tscn"))
+	row.add_child(back_button)
+	var place := func():
+		var screen := get_viewport_rect().size
+		var size := Vector2(maxf(520.0, bar.get_combined_minimum_size().x + 48.0), maxf(56.0, bar.get_combined_minimum_size().y))
+		bar.size = size
+		bar.position = Vector2(((screen.x - size.x) / 2.0), screen.y - size.y - 12.0).round()
+	get_viewport().size_changed.connect(place)
+	var delay := RESULT_DELAY
+	for figura in figury:
+		delay = maxf(delay, figura.czas_do_konca_przesuniecia() + RESULT_DELAY)
+	# A tween on the bar's own layer dies with the scene if it is left first.
+	var reveal := layer.create_tween()
+	reveal.tween_interval(delay)
+	reveal.tween_callback(func():
+		place.call()
+		bar.visible = true)

@@ -31,6 +31,10 @@ func _process(_delta: float) -> void:
 	# PozycjaOsobista.nickname_color), the same one tinting the background -
 	# so whose turn it is reads at a glance without parsing any text.
 	tura_label.modulate = main.player_colors.get(na_ruchu, Color.WHITE)
+	if main.game_finished:
+		# The final position stays on screen under the result bar.
+		tura_label.text = "Koniec partii"
+		tura_label.modulate = AKTYWNY_KOLOR
 	cards_label.text = "Białe: " + CardRegistry.display_name(str(main.active_cards.get("b", ""))) \
 		+ "\nCzarne: " + CardRegistry.display_name(str(main.active_cards.get("c", "")))
 	if main.duck_pending:
