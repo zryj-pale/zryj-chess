@@ -303,6 +303,7 @@ Kolekcja kart nadal mieści się na jednej stronie (12 ≤ 16/stronę), więc pa
 | `tlo_ekranu_glownego.gd` | Animowane tło menu/meczu: trzy warstwy grafiki na wycinkach trzech różnych sfer, dryfujące niezależnie; przyjmuje barwę od `main.gd`/`menu_glowne.gd`. |
 | `silnik_bota.gd` | Klasa `SilnikBota`: silnik bossów (alpha-beta na `GameRules`), uruchamiany w wątku przez `main.gd`. |
 | `dym.gd` | Kłąb dymu zasłaniający zbicie i zamianę skoczkiem. |
+| `muzyka.gd` | Autoload `Muzyka`: jeden odtwarzacz muzyki dla całej gry na szynie `Music`. Sceny wołają `graj()` (jeden utwór w pętli, bez restartu, gdy już gra) albo `graj_playliste()` (losowa kolejność, utwór po utworze). Wszystkie utwory są wyrównane do −15 LUFS. Przydział: menu `untitled`, lobby `chess ost`, kreator armii i kolekcja kart `jolly beat`, rzut monetą `bruno phonk`, mecze playlista `pies`/`beat2`/`starbucks phonk`, boss Bot `beat3` (pętla wycięta z dłuższego nagrania), boss Mur `termofor`. |
 | `tests/*.gd` | Headlessowy zestaw testów: jednostkowe silnika zasad (`tests/run_tests.gd`) oraz integracyjne meczu z botem (`test_bot_match.gd`), sandboxa (`test_sandbox.gd`) i rzutu monetą (`test_coin_online.gd`). |
 | `tools/mecz_z_botem.gd` | Szybki mecz z bossem z losowymi kartami i armiami. |
 
@@ -310,6 +311,8 @@ Autoloady zdefiniowane w `project.godot`:
 
 - `PozycjaOsobista`
 - `NetworkManager`
+- `Ustawienia`
+- `Muzyka`
 
 ---
 

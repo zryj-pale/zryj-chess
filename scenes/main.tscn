@@ -1,7 +1,6 @@
-[gd_scene load_steps=9 format=4 uid="uid://c63as8hv8g444"]
+[gd_scene load_steps=8 format=4 uid="uid://c63as8hv8g444"]
 
 [ext_resource type="Script" uid="uid://cg1ohxf5jseks" path="res://scripts/main.gd" id="1_o6xl0"]
-[ext_resource type="AudioStream" uid="uid://4gqwbuyjyffw" path="res://audio/starbucks phonk.mp3" id="3_o6xl0"]
 [ext_resource type="AudioStream" uid="uid://bcwvj08vdkfpm" path="res://audio/bruno.wav" id="4_choun"]
 [ext_resource type="AudioStream" uid="uid://c3mnxd6wpwosp" path="res://audio/check.mp3" id="5_ya4ey"]
 [ext_resource type="AudioStream" uid="uid://biu1ligyvf2xr" path="res://audio/nope.mp3" id="6_eb6dy"]
@@ -32,11 +31,6 @@ current = true
 fov = 45.0
 
 [node name="dzwiek" type="Node" parent="." unique_id=1876063545]
-
-[node name="muzyka w tle" type="AudioStreamPlayer" parent="dzwiek" unique_id=1029661334]
-stream = ExtResource("3_o6xl0")
-pitch_scale = 0.8
-bus = &"Music"
 
 [node name="zbicie" type="AudioStreamPlayer" parent="dzwiek" unique_id=1571709894]
 stream = ExtResource("4_choun")

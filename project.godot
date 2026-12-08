@@ -24,6 +24,7 @@ boot_splash/image="uid://cmbtixykhyb0q"
 PozycjaOsobista="*res://scripts/pozycja_osobista.gd"
 NetworkManager="*res://scripts/network_manager.gd"
 Ustawienia="*res://scripts/ustawienia.gd"
+Muzyka="*res://scripts/muzyka.gd"
 
 [display]
 

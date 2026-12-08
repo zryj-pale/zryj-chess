@@ -22,6 +22,7 @@ var current_page := 0
 var card_buttons: Dictionary = {}
 
 func _ready() -> void:
+	Muzyka.graj("kreator")
 	grid.columns = GRID_COLUMNS
 	back_button.pressed.connect(_on_back_pressed)
 	prev_button.pressed.connect(_on_prev_pressed)

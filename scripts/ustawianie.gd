@@ -48,6 +48,7 @@ var drag_origin := Vector2i.ZERO
 var drag_moved := false
 
 func _ready() -> void:
+	Muzyka.graj("kreator")
 	BoardTile.setup_board(board_viewport, board_root)
 	generacja_pol(1, 4, 6, 6)
 	_compute_board_bounds()

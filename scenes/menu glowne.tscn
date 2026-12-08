@@ -1,7 +1,6 @@
-[gd_scene load_steps=4 format=3 uid="uid://b1d864e021a2s"]
+[gd_scene load_steps=3 format=3 uid="uid://b1d864e021a2s"]
 
 [ext_resource type="Script" uid="uid://d1u2ivtpw2q81" path="res://scripts/menu_glowne.gd" id="1_h3atn"]
-[ext_resource type="AudioStream" uid="uid://cayiljklrxvxm" path="res://audio/untitled.wav" id="3_y8fdf"]
 [ext_resource type="VideoStream" uid="uid://brbnfcddlyor8" path="res://assets/zryj-pale-intro.ogv" id="4_db0g3"]
 
 [node name="Control" type="Control"]
@@ -12,10 +11,6 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_h3atn")
-
-[node name="muzyka" type="AudioStreamPlayer" parent="."]
-stream = ExtResource("3_y8fdf")
-bus = &"Music"
 
 [node name="Tytul" type="Label" parent="."]
 z_index = 4

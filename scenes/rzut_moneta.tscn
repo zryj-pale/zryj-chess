@@ -1,4 +1,4 @@
-[gd_scene load_steps=27 format=3 uid="uid://x0yj01dee5qm"]
+[gd_scene load_steps=26 format=3 uid="uid://x0yj01dee5qm"]
 
 [ext_resource type="Script" uid="uid://dj562m7fu54k6" path="res://scripts/rzut_moneta.gd" id="1_bqhu5"]
 [ext_resource type="Texture2D" uid="uid://bbxbvjf1hidus" path="res://assets/charlie.jpg" id="1_t57vo"]
@@ -7,7 +7,6 @@
 [ext_resource type="Script" uid="uid://dyffyfgahbw3m" path="res://scripts/moneta.gd" id="4_7nigk"]
 [ext_resource type="Texture2D" uid="uid://dyrp2pl872e3x" path="res://assets/tekstura.jpg" id="4_eqr5e"]
 [ext_resource type="Script" uid="uid://dyguh5kv6taet" path="res://scripts/lampa.gd" id="6_g05c4"]
-[ext_resource type="AudioStream" uid="uid://bhep1gr0xqoj4" path="res://audio/bruno phonk.wav" id="6_memf5"]
 [ext_resource type="Script" uid="uid://b5w8u5n202anu" path="res://scripts/tekst.gd" id="7_omxad"]
 
 [sub_resource type="Animation" id="Animation_ujnwo"]
@@ -206,10 +205,6 @@ light_color = Color(1, 1, 0.48235294, 1)
 light_energy = 5.8
 omni_range = 103.491
 script = ExtResource("6_g05c4")
-
-[node name="muzyka" type="AudioStreamPlayer" parent="."]
-stream = ExtResource("6_memf5")
-pitch_scale = 1.3
 
 [node name="tekst" type="Label3D" parent="."]
 transform = Transform3D(30, 0, 0, 0, 30, 0, 0, 0, 30, 0, 0, 0)

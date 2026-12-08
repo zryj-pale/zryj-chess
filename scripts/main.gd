@@ -35,9 +35,9 @@ const MATERIAL_VALUES := {"P": 1, "S": 2, "G": 2, "W": 4, "H": 6, "K": 6, "M": 4
 # carries its special rules. "army": "mirror" fields the player's own
 # loadout, flipped to the top.
 const BOSSES := [
-	{"name": "Bot", "card": "", "army": "mirror",
+	{"name": "Bot", "card": "", "army": "mirror", "music": "beat3",
 		"description": "Zwykłe figury - twoje własne, w lustrzanym ustawieniu. Przewagę bierze z liczenia ruchów naprzód."},
-	{"name": "Mur", "card": "boss_mur",
+	{"name": "Mur", "card": "boss_mur", "music": "termofor",
 		"army": [["M", Vector2i(2, 1)], ["M", Vector2i(3, 1)], ["M", Vector2i(4, 1)], ["M", Vector2i(5, 1)]],
 		"description": "Cztery wieże złączone w jeden mur. Suną razem jak wieża i miażdżą wszystko, na czym staną. Zbij wszystkie 4 części - przegrywasz, gdy zostanie ci sam król albo gdy nie masz ruchu."},
 ]
@@ -120,6 +120,8 @@ var _warned_move: Array = []
 # Set by ruch() when it refused only to warn, so callers skip the "forbidden" sound.
 var move_was_warned := false
 var king_warning: ColorRect
+# The boss's own track (BOSSES[...]["music"]); empty plays the match playlist.
+var boss_music := ""
 var _king_warning_tween: Tween
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -178,7 +180,6 @@ func _ready() -> void:
 	_create_duck_marker()
 	_create_promotion_picker()
 	get_viewport().size_changed.connect(func(): _center_screen_control(promotion_picker, Vector2(300, 70)))
-	$"dzwiek/muzyka w tle".play()
 	if NetworkManager.is_online:
 		my_color = "b" if NetworkManager.is_host else "c"
 		# White already renders with its home rows at the bottom by default;
@@ -201,6 +202,7 @@ func _ready() -> void:
 		_refresh_player_colors()
 		_refresh_match_tint()
 		input_enabled = true
+		_play_match_music()
 		sandbox_ui = preload("res://scripts/sandbox_panel.gd").new()
 		sandbox_ui.game = self
 		add_child(sandbox_ui)
@@ -475,6 +477,7 @@ func _show_boss_picker() -> void:
 func _begin_boss_fight(boss: Dictionary, loadout_index: int) -> void:
 	var loadout: Dictionary = PozycjaOsobista.loadouts[loadout_index]
 	bot_color = "c"
+	boss_music = str(boss.get("music", ""))
 	active_cards = {"b": str(loadout.get("karta", "")), "c": str(boss["card"])}
 	player_nicknames = {"b": PozycjaOsobista.nickname, "c": str(boss["name"])}
 	_apply_active_cards_setup()
@@ -493,6 +496,14 @@ func _begin_boss_fight(boss: Dictionary, loadout_index: int) -> void:
 	kolor_posuniecia = "b"
 	coin_finished = true
 	_try_finish_coin()
+
+# Starts once the board is open for play: a boss's own track, otherwise the
+# shuffled match playlist (the coin toss plays its own music until then).
+func _play_match_music() -> void:
+	if boss_music.is_empty():
+		Muzyka.graj_playliste(Muzyka.MECZ)
+	else:
+		Muzyka.graj(boss_music)
 
 func start_local_match() -> void:
 	_show_coin(true)
@@ -531,6 +542,7 @@ func _try_finish_coin() -> void:
 	if NetworkManager.is_online and not NetworkManager.coin_peer_finished:
 		return
 	input_enabled = true
+	_play_match_music()
 	if czy_szach(kolor_posuniecia):
 		$dzwiek/szach.play()
 	var actions := queued_board_actions.duplicate()

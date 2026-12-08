@@ -25,7 +25,7 @@ var playback_frame: Dictionary = {}
 
 func _ready() -> void:
 	camera_animation.play("obrot")
-	$muzyka.play()
+	Muzyka.graj("moneta")
 	previous_time_scale = Engine.time_scale
 	previous_physics_ticks = Engine.physics_ticks_per_second
 	Engine.time_scale = 2

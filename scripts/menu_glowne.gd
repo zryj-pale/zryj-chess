@@ -83,7 +83,7 @@ func _ready() -> void:
 	_on_window_resized()
 	_refresh_nickname_visibility()
 	_refresh_background_tint()
-	$muzyka.play()
+	Muzyka.graj("menu")
 
 func _build_signs() -> void:
 	sign_container = SubViewportContainer.new()

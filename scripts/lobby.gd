@@ -8,6 +8,7 @@ var role_known := false
 var transport_mode := ""
 
 func _ready() -> void:
+	Muzyka.graj("lobby")
 	play_button.pressed.connect(_on_play_pressed)
 	$BackButton.pressed.connect(_on_back_pressed)
 	NetworkManager.peer_found.connect(_on_peer_found)
