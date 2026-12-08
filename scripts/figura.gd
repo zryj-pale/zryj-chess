@@ -17,6 +17,14 @@ var cracked := false
 # jest renderowany ze wspólną gęstością pikseli, także podczas ruchu.
 const PIECE_Y := 0.5 # main.gd/ustawianie.gd stawiają figurę pół kratki nad płytą
 const MODEL_SPRITE := preload("res://scripts/piece_pixel_render.gd")
+# indestructible_pawns: niezniszczalny pionek dostaje osobną, mocno
+# zdecymowaną (108 trójkątów zamiast ~900) bryłę zamiast zwykłego modelu -
+# jej duże, płaskie ściany czytają się jako przyspawane płyty pancerza,
+# czego gęsta, drobna siatka zwykłego modelu nigdy by nie dała (patrz
+# STEEL_TRIANGLE_EDGE_* w piece_pixel_render.gd). Na razie tylko pionek -
+# inne figury (uszy skoczka, mitra gońca...) straciłyby sylwetkę przy
+# podobnej decymacji.
+const PIONEK_SKORUPA := preload("res://assets/nowe modele 3.10.2026/pionek_skorupa.glb")
 
 # Node3D nie ma własnego modulate; kolor przekazujemy gotowym sprite'om.
 var modulate: Color = Color.WHITE:
@@ -86,6 +94,11 @@ var _lev_basis := Basis.IDENTITY
 
 func _ready() -> void:
 	_utworz_segment_muru()
+	# Must happen before _posadz_modele(), which measures the model it finds
+	# on the tile to sit it on its feet - swapping afterwards would leave it
+	# floating/sunk by whatever the decimated shell's bounds differ by.
+	if niezniszczalny and typ == "P":
+		_zastosuj_skorupe_pionka(model_dla("P", kolor))
 	_posadz_modele()
 	_zastosuj_typ()
 
@@ -264,6 +277,21 @@ func model_dla(typ_figury: String, kolor_figury: String) -> Node3D:
 		"M":
 			return get_node_or_null("Zawartosc/MurSegment")
 	return null
+
+# indestructible_pawns: swaps the pawn wrapper's Model child for the
+# low-poly shell. Called once from _ready(), before _posadz_modele() measures
+# feet - niezniszczalny/typ are fixed at spawn (see the exports above), so
+# there is no later point where this needs to run again or be undone.
+func _zastosuj_skorupe_pionka(wrapper: Node3D) -> void:
+	if wrapper == null:
+		return
+	var stary := wrapper.get_node_or_null("Model")
+	if stary != null:
+		wrapper.remove_child(stary)
+		stary.queue_free()
+	var nowy: Node3D = PIONEK_SKORUPA.instantiate()
+	nowy.name = "Model"
+	wrapper.add_child(nowy)
 
 func _zastosuj_typ() -> void:
 	var model := model_dla(typ, kolor)
