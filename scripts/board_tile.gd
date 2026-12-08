@@ -72,6 +72,8 @@ static var _unit_top := 0.0
 static var _unit_center := Vector3.ZERO
 static var _unit_flip := false # see _load_model()
 static var _unit_height := 0.1 # the plate's thickness once scaled to a 1.0-wide cell
+# Footprint (in 1.0-wide cell units, centred) -> UV of the plate's top face.
+static var _top_uv_map := Transform2D(Vector2.RIGHT, Vector2.DOWN, Vector2(0.5, 0.5))
 static var _materials := {} # bool (is_light) -> StandardMaterial3D
 
 # Entrance animation: a tile placed mid-match rises up out of the void
@@ -393,11 +395,11 @@ func _animate_chunk(chunk: MeshInstance3D, away: Vector2, wave: float) -> void:
 		.set_delay(FALL_DURATION * FADE_START)
 	tween.tween_callback(chunk.queue_free)
 
-# Maps a tile-footprint-space point (+/-half on each axis) onto the plate
-# texture's 0..1 UV range, assuming it is stretched flat across the footprint
-# - true of the simple stone photos this project uses.
+# Maps a tile-footprint-space point (+/-half on each axis) onto the same
+# patch of the plate texture the plate's own top face shows (see
+# _fit_top_uv()), so a piece looks exactly like the part of the plate it was.
 static func _uv(p: Vector2, half: float) -> Vector2:
-	return Vector2(p.x / (half * 2.0) + 0.5, p.y / (half * 2.0) + 0.5)
+	return _top_uv_map * (p / (half * 2.0))
 
 static func _get_broken_material() -> StandardMaterial3D:
 	if _broken_material != null:
@@ -600,7 +602,52 @@ static func _load_model() -> void:
 	_unit_center = Vector3((low.x + high.x) * 0.5, 0.0, (low.z + high.z) * 0.5)
 	if _unit_flip:
 		_unit_center.z = -_unit_center.z
+	_fit_top_uv()
 	scene.free()
+
+# The model is unwrapped like a cube net, so its top face shows only a small
+# patch of the texture - which is what gives the plates their soft look. The
+# pieces of a collapsing plate have to sample that same patch: three corners
+# of the top face, placed the way create() places the plate, give the affine
+# map from footprint position to UV.
+static func _fit_top_uv() -> void:
+	var arrays := _mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	if arrays[Mesh.ARRAY_TEX_UV] == null or vertices.is_empty():
+		return
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var placed: Array[Vector3] = []
+	var top := -INF
+	for vertex in vertices:
+		var scaled := vertex * _unit_scale
+		if _unit_flip:
+			scaled = Vector3(scaled.x, -scaled.y, -scaled.z)
+		var at := scaled - Vector3(_unit_center.x, _unit_top, _unit_center.z)
+		placed.append(at)
+		top = maxf(top, at.y)
+	# A triangle lying wholly on the top face - not just any vertex up there,
+	# since the side faces' own vertices share the top edge with other UVs.
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	if indices.is_empty():
+		for i in vertices.size():
+			indices.append(i)
+	var corners: Array[int] = []
+	for t in range(0, indices.size() - 2, 3):
+		var triangle := [indices[t], indices[t + 1], indices[t + 2]]
+		var flat := true
+		for i in triangle:
+			flat = flat and absf(placed[i].y - top) < 0.0001
+		if flat:
+			corners.assign(triangle)
+			break
+	if corners.size() < 3:
+		return
+	var f0 := Vector2(placed[corners[0]].x, placed[corners[0]].z)
+	var spans := Transform2D(Vector2(placed[corners[1]].x, placed[corners[1]].z) - f0,
+		Vector2(placed[corners[2]].x, placed[corners[2]].z) - f0, Vector2.ZERO)
+	var uv_spans := Transform2D(uvs[corners[1]] - uvs[corners[0]], uvs[corners[2]] - uvs[corners[0]], Vector2.ZERO)
+	var linear := uv_spans * spans.affine_inverse()
+	_top_uv_map = Transform2D(linear.x, linear.y, uvs[corners[0]] - linear.basis_xform(f0))
 
 static func _find_mesh_instance(node: Node) -> MeshInstance3D:
 	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
