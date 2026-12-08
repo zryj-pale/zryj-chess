@@ -42,13 +42,13 @@ const BOSSES := [
 		"description": "Cztery wieże złączone w jeden mur. Suną razem jak wieża i miażdżą wszystko, na czym staną. Zbij wszystkie 4 części - przegrywasz, gdy zostanie ci sam król albo gdy nie masz ruchu."},
 	{"name": "Kat", "card": "boss_kat", "music": "termofor",
 		"army": [["S", Vector2i(3, 1)]],
-		"description": "Jedna figura - skoczek, bez armii. Jeśli na koniec twojej tury nie jesteś szachowany, Kat ścina twojego króla. Zbij go, zanim to zrobi."},
+		"description": "Jedna figura - skoczek, bez armii. Na koniec każdej twojej tury któraś twoja figura musi atakować Kata, inaczej ścina twojego króla. Zbij go - przegrywasz też, gdy zostanie ci sam król."},
 	{"name": "Goniec Kolorów", "card": "boss_goniec_kolorow", "music": "termofor",
 		"army": [],
-		"description": "Sam goniec, bez armii. Rzuca monetą i od razu niszczy wszystkie pola przeciwnego koloru - razem z figurami, które na nich stały."},
+		"description": "Sam goniec, bez armii. Rzuca monetą i od razu niszczy wszystkie pola przeciwnego koloru - razem z figurami, które na nich stały. Przegrywasz, gdy zostanie ci sam król."},
 	{"name": "Horda", "card": "boss_horda", "music": "termofor",
 		"army": [["P", Vector2i(1, 2)], ["P", Vector2i(2, 2)], ["P", Vector2i(3, 2)], ["P", Vector2i(4, 2)], ["P", Vector2i(5, 2)], ["P", Vector2i(6, 2)]],
-		"description": "Sześć pionów bez króla. Ich bicie nie usuwa twoich figur - zamienia je w kolejne piony hordy."},
+		"description": "Sześć pionów bez króla. Ich bicie nie usuwa twoich figur - zamienia je w kolejne piony hordy. Przegrywasz, gdy zostanie ci sam król."},
 ]
 const PROMOTION_CHOICES := ["H", "W", "G", "S"]
 const PROMOTION_LABELS := {"H": "Hetman", "W": "Wieża", "G": "Goniec", "S": "Skoczek"}
@@ -525,6 +525,8 @@ func _setup_boss_color_bishop() -> bool:
 		if tiles.has(pole):
 			tiles[pole].play_collapse()
 	var winner := GameRules.king_capture_winner(_rules_pieces(), active_cards)
+	if winner.is_empty():
+		winner = CardHooks.win_condition_winner(active_cards, _rules_pieces(), dostepne_pola, "c")
 	if winner.is_empty():
 		return false
 	_refresh_player_colors()

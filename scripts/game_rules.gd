@@ -57,16 +57,20 @@ static func is_in_check(pieces: Array, board: Array[Vector2i], color: String, ca
 		if str(piece["type"]) == "K" and str(piece["color"]) == color:
 			king_pos = _position(piece)
 			break
+	return is_square_attacked(pieces, board, king_pos, other_color(color), cards, duck)
+
+## Could any piece of `by_color` capture whatever stands on `square` right now?
+static func is_square_attacked(pieces: Array, board: Array[Vector2i], square: Vector2i, by_color: String, cards: Dictionary = {}, duck: Vector2i = Vector2i(-99, -99)) -> bool:
 	var wall_checked := false
 	for piece in pieces:
-		if str(piece["color"]) == color:
+		if str(piece["color"]) != by_color:
 			continue
 		if str(piece["type"]) == WALL:
 			# Every segment shares the same moves - one look covers the wall.
 			if wall_checked:
 				continue
 			wall_checked = true
-		if _attacks_square(pieces, board, piece, king_pos, cards, duck):
+		if _attacks_square(pieces, board, piece, square, cards, duck):
 			return true
 	return false
 

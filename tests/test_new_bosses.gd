@@ -12,18 +12,21 @@ static func run() -> TestSuite:
 	var t := TestSuite.new("new bosses")
 	var board := GameRules.initial_board() # 6x6, coords 1..6
 
-	# --- boss_kat: executes the player if they end their turn out of check ---
+	# --- boss_kat: executes the player unless they end their turn attacking it ---
 	var kat_cards := {"b": "", "c": "boss_kat"}
-	var safe := _pieces([["K", "b", 1, 6], ["S", "c", 4, 4]])
-	t.case("not in check at the end of your own turn: the boss wins", CardHooks.win_condition_winner(kat_cards, safe, board, "b"), "c")
-	var checked := _pieces([["K", "b", 1, 6], ["S", "c", 3, 5]])
-	t.check("that knight does give check from (3,5)", GameRules.is_in_check(checked, board, "b", kat_cards))
-	t.case("in check at the end of your turn: no winner yet", CardHooks.win_condition_winner(kat_cards, checked, board, "b"), "")
-	t.case("out of check after the BOSS's own move doesn't trigger it", CardHooks.win_condition_winner(kat_cards, safe, board, "c"), "")
-	var kat_dead := _pieces([["K", "b", 1, 6]])
+	var unguarded := _pieces([["K", "b", 1, 6], ["W", "b", 6, 6], ["S", "c", 4, 4]])
+	t.case("Kat not attacked at the end of your own turn: the boss wins", CardHooks.win_condition_winner(kat_cards, unguarded, board, "b"), "c")
+	var rook_on_it := _pieces([["K", "b", 1, 6], ["W", "b", 4, 6], ["S", "c", 4, 4]])
+	t.check("a rook on Kat's file does attack it", GameRules.is_square_attacked(rook_on_it, board, Vector2i(4, 4), "b", kat_cards))
+	t.case("Kat attacked by a rook at the end of your turn: play on", CardHooks.win_condition_winner(kat_cards, rook_on_it, board, "b"), "")
+	t.case("your own king being in check doesn't matter, only Kat being attacked", CardHooks.win_condition_winner(kat_cards, _pieces([["K", "b", 1, 6], ["W", "b", 4, 6], ["S", "c", 3, 5]]), board, "b"), "c")
+	t.case("Kat unattacked after the BOSS's own move doesn't trigger it", CardHooks.win_condition_winner(kat_cards, unguarded, board, "c"), "")
+	t.case("nothing but a king left: Kat wins", CardHooks.win_condition_winner(kat_cards, _pieces([["K", "b", 1, 6], ["S", "c", 4, 4]]), board, "c"), "c")
+	var kat_dead := _pieces([["K", "b", 1, 6], ["W", "b", 6, 6]])
 	t.case("kill the lone piece and the player wins outright", CardHooks.win_condition_winner(kat_cards, kat_dead, board, "b"), "b")
 	t.check("boss_kat plays without a king", CardHooks.plays_without_king(kat_cards, "c"))
-	t.check("boss_kat passes instead of being stalemated", CardHooks.passes_when_stuck(kat_cards, "c"))
+	t.check("a boxed-in Kat doesn't pass - it's a real stalemate", not CardHooks.passes_when_stuck(kat_cards, "c"))
+	t.case("stalemating Kat is a draw", CardHooks.stalemate_winner(kat_cards, "c"), "")
 	t.case("a stalemated player still loses to boss_kat", CardHooks.stalemate_winner(kat_cards, "b"), "c")
 
 	# --- boss_goniec_kolorow: coin flip picks a home colour and nukes the rest ---
@@ -60,7 +63,10 @@ static func run() -> TestSuite:
 	var horda_dead := _pieces([["K", "b", 1, 6]])
 	t.case("every horde pawn gone: the player wins", CardHooks.win_condition_winner(horda_cards, horda_dead, board, "b"), "b")
 	var horda_cornered := _pieces([["P", "c", 1, 1], ["K", "b", 1, 6]])
-	t.case("nothing but a king left still plays on - no bare-king shortcut for the horde", CardHooks.win_condition_winner(horda_cards, horda_cornered, board, "b"), "")
+	t.case("nothing but a king left: the horde wins", CardHooks.win_condition_winner(horda_cards, horda_cornered, board, "b"), "c")
+	t.check("a boxed-in horde doesn't pass either", not CardHooks.passes_when_stuck(horda_cards, "c"))
+	var goniec_cards := {"b": "", "c": "boss_goniec_kolorow"}
+	t.case("nothing but a king left: the bishop wins", CardHooks.win_condition_winner(goniec_cards, _pieces([["G", "c", 1, 1], ["K", "b", 1, 6]]), board, "c"), "c")
 	return t
 
 static func _pieces(raw: Array) -> Array:
