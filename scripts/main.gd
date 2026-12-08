@@ -484,7 +484,11 @@ func _begin_boss_fight(boss: Dictionary, loadout_index: int) -> void:
 			dodaj(str(piece[0]), "c", piece[1])
 	_refresh_player_colors()
 	_refresh_match_tint()
-	start_local_match()
+	# No coin toss against a boss: the player always moves first.
+	input_enabled = false
+	kolor_posuniecia = "b"
+	coin_finished = true
+	_try_finish_coin()
 
 func start_local_match() -> void:
 	_show_coin(true)

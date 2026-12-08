@@ -133,5 +133,18 @@ func run() -> void:
 	check("taking the last king ends the match", warn.game_finished)
 	warn.queue_free()
 	await process_frame
+
+	# A boss fight skips the coin toss and the player always starts.
+	var fight = load("res://scenes/main.tscn").instantiate()
+	root.add_child(fight)
+	await process_frame
+	for child in fight.get_children():
+		if child is PanelContainer and child != fight.promotion_picker:
+			child.queue_free()
+	fight.kolor_posuniecia = "c"
+	fight._begin_boss_fight(fight.BOSSES[1], 0)
+	check("boss fight: no coin, the player moves first", fight.coin_window == null and fight.input_enabled and fight.kolor_posuniecia == "b")
+	fight.queue_free()
+	await process_frame
 	print("Bot match integration: ", failures, " failures")
 	quit(1 if failures else 0)
