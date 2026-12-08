@@ -116,8 +116,9 @@ To są zasady zaimplementowane obecnie; nie są jeszcze pełną, ostateczną spe
 - Dołożenie pola nie kończy tury; ruch figury kończy turę.
 - Zaimplementowano ruchy: pion, skoczek, goniec, wieża, hetman, król.
 - Figury można przesuwać zarówno kliknięciem, jak i przeciąganiem; w kreatorze można też przeciągać już ustawione figury.
-- Jest bicie, wykrywanie szacha, mata i pata. Walidacja ruchu odbywa się na kopii stanu planszy, bez chwilowego przesuwania widoku figury.
-- Kolor z więcej niż jednym królem może tracić króle jak zwykłe figury; standardowa ochrona szachem zaczyna działać natychmiast po pozostawieniu mu jednego króla.
+- **Bez szacha (gałąź `bez-szacha`):** każdy ruch jest legalny, także taki, który zostawia własnego króla pod biciem. Zbicie ostatniego króla przeciwnika kończy mecz (`GameRules.king_capture_winner()`). Pat nadal istnieje: strona bez żadnego ruchu przegrywa albo remisuje według kart. Walidacja ruchu odbywa się na kopii stanu planszy, bez chwilowego przesuwania widoku figury.
+- Ostrzeżenie dla graczy przyzwyczajonych do szacha: ruch, po którym własny król stoi pod biciem, za pierwszym razem jest wstrzymany, a ekran mruga czerwoną winietą (`shaders/winieta_ostrzezenia.gdshader`). Ten sam ruch wykonany drugi raz przechodzi. `GameRules.is_in_check()` zostało tylko do ostrzeżenia, dźwięku szacha, pozycji startowej i karty `check_adds_tile`.
+- Kolor z więcej niż jednym królem może tracić króle jak zwykłe figury; mecz kończy dopiero zbicie ostatniego.
 - Przy pojedynczym szachu w pozycji startowej ruch dostaje szachowany kolor. Jeżeli oba pojedyncze króle są szachowane, host losuje pozycje wszystkich figur na planszy 6×6 do czasu uzyskania pozycji bez szacha.
 - Promujący się pion daje graczowi wybór figury (hetman/wieża/goniec/skoczek) zamiast automatycznej promocji do hetmana; w online wybór dokonuje wyłącznie posuwający pionem, drugi klient dostaje go jako osobną akcję sieciową.
 - Online każdy gracz zawsze widzi swoją połowę planszy u dołu ekranu (gość ma widok lustrzanie odbity względem hosta); w trybie lokalnym nic się nie odbija, bo obaj grający dzielą jeden ekran.
@@ -169,9 +170,20 @@ Gra na jednym komputerze. Działa jako główne środowisko testowania zasad. Pr
 
 Pokój dla 2 osób, dołączany jednym przyciskiem "Graj online" — kto pierwszy dołączy do danego kodu pokoju, dostaje od serwera rolę hosta (białe), kolejny gracz rolę gościa (czarne); ponowne dołączenie tym samym tokenem zachowuje wcześniej przydzieloną rolę. Zawsze używany jest pierwszy zapisany loadout (bez wyboru, w przeciwieństwie do trybu lokalnego). Po zsynchronizowaniu ustawień host symuluje rzut monetą 3D, a gość odtwarza przesłany przebieg; wynik jest ustalany po fizycznym lądowaniu; orzeł daje pierwszy ruch białym, reszka czarnym, z wyjątkiem startowego szacha. Implementacja używa UDP, próbuje P2P i ma awaryjny relay przez VPS. Gość widzi planszę odbitą tak, żeby jego własne figury zawsze były u dołu jego ekranu.
 
+### Walka z bossem (tryb testowy)
+
+Local → Boss fight. Gracz wybiera bossa i własny loadout, nie ma rzutu monetą — gracz zawsze zaczyna (białymi). Boss gra czarnymi i jest prowadzony przez `SilnikBota`.
+
+- **Bot** — zwykły przeciwnik grający lustrzanym odbiciem armii gracza.
+- **Mur** (karta bossa `boss_mur`) — cztery segmenty typu `M` w jednym poziomym murze (startowo kolumny 2–5 pierwszego rzędu). Wszystkie segmenty przesuwają się razem jak wieża, nigdy się nie obracają, zatrzymują się na pierwszym kroku, w którym coś miażdżą, i miażdżą wszystko, na czym staną. Nie wyjeżdżają poza planszę, ale mogą przejechać nad dziurą, jeśli co najmniej 2 segmenty stoją na prawdziwych polach. Luki po zbitych segmentach niczego nie miażdżą ani nie blokują. Gracz wygrywa, zbijając wszystkie 4 segmenty; Mur wygrywa, gdy graczowi zostanie sam król albo gdy gracz ma pata. Mur bez ruchu oddaje turę. Segmenty mają model 3D ściętego ostrosłupa (`figura.gd`, `_utworz_segment_muru()`).
+
+Kierunek projektowy bossów: boss ma wygrywać dzięki przegiętym zdolnościom albo zaskryptowanym ruchom, a `SilnikBota` jest tylko ogólnym mózgiem, gdy boss nie ma nic specjalnego do zrobienia.
+
+Szybki mecz z bossem z losowymi kartami i armiami: `godot --path . --script res://tools/mecz_z_botem.gd`.
+
 ### Kampania / tryb fabularny
 
-Docelowo ukryty tryb z bossami, nagrodami i odblokowaniami kart. Nie jest jeszcze zaimplementowany.
+Docelowo ukryty tryb z bossami, nagrodami i odblokowaniami kart. Na razie istnieją tylko testowe walki z bossem (wyżej).
 
 ---
 
@@ -198,7 +210,7 @@ Docelowo ukryty tryb z bossami, nagrodami i odblokowaniami kart. Nie jest jeszcz
 - Płytki lewitują: każda krąży po własnej, powolnej pętli (góra-dół, delikatny dryf na boki i lekkie kołysanie), jakby plansza unosiła się na wodzie. Amplitudy są celowo małe — przynależność figury do pola musi być czytelna na pierwszy rzut oka, a trafienia myszą dalej liczone są względem stałej siatki, a nie względem pływającej płytki.
 - Kolekcja kart jako osobny, paginowany ekran (`scenes/karty.tscn`, 16 kart/strona w siatce 4×4, kafelki w proporcji 3:4, jawny przycisk „Brak karty”) zamiast panelu wewnątrz kreatora armii. Wybór jednej karty na gracza, pięć pierwszych efektów i synchronizacja kart online.
 - Lokalna rozgrywka na 6×6 z możliwością poszerzania do 8×8.
-- Walidacja ruchów, szach/mat/pat, promocja (dynamicznie wykrywa skrajny wiersz aktualnej planszy, działa też po rozszerzeniu do 8×8) oraz obsługa wielu króli.
+- Walidacja ruchów, koniec meczu przez zbicie ostatniego króla, pat, promocja (dynamicznie wykrywa skrajny wiersz aktualnej planszy, działa też po rozszerzeniu do 8×8) oraz obsługa wielu króli.
 - HUD liczby pozostałych pól i nicków obu stron w formacie „Białe (nick): N”.
 - Animowane tło meczu, barwione dynamicznie mieszanką kolorów wygenerowanych z nicków i aktualnego materiału.
 - Lobby online, synchronizacja ruchów/dodawanych pól, początkowego układu i rzutu monety.
@@ -217,15 +229,21 @@ Docelowo ukryty tryb z bossami, nagrodami i odblokowaniami kart. Nie jest jeszcz
 - Widok planszy online zawsze pokazuje własną połowę gracza u dołu ekranu — gość ma obróconą o 180° kamerę, więc figury i pola stoją w prawdziwych, logicznych współrzędnych po obu stronach (bez lustrzanego przeliczania jak dawne `_view()`).
 - Wybór figury przy promocji pionka (hetman/wieża/goniec/skoczek) zamiast automatycznej promocji do hetmana.
 - Dwa zapisywalne loadouty (ustawienie figur + karta) na gracza, przełączane w kreatorze armii; w lokalnym versus biały i czarny niezależnie wybierają, którym loadoutem grają, tuż przed rzutem monetą.
-- Placeholder ekranu wyniku (`scenes/wynik.tscn`) zamiast powrotu od razu do menu: „<nick> wygrywa” zawsze, a online dodatkowo duży napis „W FAPS”/„L FAPS” z perspektywy każdego z graczy osobno (lokalnie bez tego, bo obaj grający patrzą w ten sam ekran). Remis pokazuje „Remis”.
+- Koniec meczu zostawia ostatnie ustawienie na ekranie: plansza się blokuje, a u dołu pojawia się pasek wyniku (`_show_result()` w `main.gd`) z „<nick> wygrywa” albo „Remis”, online dodatkowo z dużym „W FAPS”/„L FAPS”, i przyciskiem „Powrót do menu”. Rozłączenie przeciwnika pokazuje „Przeciwnik rozłączył się” nad ostatnim stanem planszy.
 - Szachownica wyśrodkowana na ekranie podczas meczu (`BoardRoot`, przeliczane też przy zmianie rozmiaru okna) — wcześniej po zmianie trybu skalowania zostawała przy lewej krawędzi.
+- Karta bossa `boss_mur` w osobnym słowniku `BOSS_CARDS` (nie pojawia się w kolekcji gracza).
 - 12 kart w `card_registry.gd`/`card_hooks.gd` (pierwotnych 5 + 7 nowych): `knight_swap` (zamiana miejsc zamiast bicia, taki skoczek nie daje szacha), `bouncing_bishop` (odbija się od krawędzi i niezniszczalnych figur), `castling` (bez śledzenia ruchów i bez limitu — działa dla każdej pary król+wieża w linii), `double_step_pawns` (piony zawsze mogą o dwa pola), `omni_pawns` (piony ruszają się we wszystkie 4 strony, biją tylko po skosie do przodu), `board_hole` (klawisz `X`, jedna trwała dziura dla właściciela karty, odwrotność dokładania pola), `board_10x10` (podnosi limit planszy z 8×8 do 10×10).
 
 Kolekcja kart nadal mieści się na jednej stronie (12 ≤ 16/stronę), więc paginacja w `karty.gd` nie wymagała żadnej zmiany.
 
+- Animacje ruchu: figury suną po prawdziwej trasie (z odbiciami gońca), skoczek skacze łukiem, zamiana skoczkiem i zbicie chowają się w kłębie dymu (`scripts/dym.gd`), odpalanym zanim figury na siebie najadą. Ruch nie blokuje następnego — przeciwnik może odpowiadać, zanim animacja się skończy.
+- Kolory figur: białe w ciepłym kremie, czarne gracza jako przyciemnione białe, figury botów i bossów w stylu „blueprint” (negatyw jasnego drewna).
+- Silnik bossów `SilnikBota` (`scripts/silnik_bota.gd`): alpha-beta z przeszukiwaniem spoczynkowym, liczony w osobnym wątku, grający prosto na `GameRules`/`CardHooks`, więc każda nowa karta działa od razu także dla bota. Osobowość: `czas_ms`, `max_glebokosc`, `losowosc`.
+- Dziura w planszy: płytka pęka od punktu uderzenia — promienie i częściowo pęknięte pierścienie (`_crack_pattern()` w `board_tile.gd`), z drobnymi kawałkami przy uderzeniu i większymi dalej. Kawałki to pełnej grubości płyty z tym samym wycinkiem tekstury i tym samym ściętym brzegiem co płytka (UV i kształt dopasowane z modelu, `_fit_plate_uv()`); ścianki w pęknięciach mają teksturę przeciwnego koloru. Najpierw drżą, potem spadają w pustkę falą od uderzenia i znikają. Bez kurzu. Na starcie meczu jeden kawałek jest budowany niewidocznie pod planszą (`warm_up_collapse()`), żeby pierwsza dziura nie przycinała gry.
+
 ### Niezaimplementowane
 
-- Kampania, fabuła, bossowie, progresja i odblokowania.
+- Kampania, fabuła, progresja i odblokowania (bossowie istnieją tylko jako tryb testowy).
 - Doprecyzowany balans armii, kart oraz planszy.
 - Pełny mecz online między dwoma fizycznie różnymi sieciami, powtarzalny kilka razy z rzędu (wymaga dwóch osób/urządzeń — zaplanowane, jeszcze nieprzeprowadzone).
 - CI uruchamiający testy automatycznie przy każdym commicie.
@@ -266,8 +284,8 @@ Kolekcja kart nadal mieści się na jednej stronie (12 ≤ 16/stronę), więc pa
 
 | Komponent | Odpowiedzialność |
 | --- | --- |
-| `main.gd` | Stan meczu, ruchy, walidacja, tury, szach/mat/pat, rozszerzanie planszy, akcje sieciowe, wybór figury przy promocji, lustrzany widok planszy online (obrót kamery o 180°) i dynamiczna barwa tła zależna od materiału. W trybie lokalnym pokazuje ekran wyboru loadoutu przed rzutem monetą. |
-| `game_rules.gd` | Czysty silnik zasad: generowanie ruchów, ataki, szach, wielokrólewskość, mata/pat, dynamiczna promocja i losowanie bezpiecznej pozycji startowej. Pyta `CardHooks` ogólnie o efekty kart, nie zna konkretnych ID. |
+| `main.gd` | Stan meczu, ruchy, walidacja, tury, koniec meczu (zbicie ostatniego króla, pat, warunki kart), ostrzeżenie o królu pod biciem, walka z bossem i sterowanie botem, pasek wyniku, rozszerzanie planszy, akcje sieciowe, wybór figury przy promocji, lustrzany widok planszy online (obrót kamery o 180°) i dynamiczna barwa tła zależna od materiału. W trybie lokalnym pokazuje ekran wyboru loadoutu przed rzutem monetą. |
+| `game_rules.gd` | Czysty silnik zasad: generowanie ruchów (w tym Mur, typ `M`), ataki, zbicie ostatniego króla (`king_capture_winner`), wielokrólewskość, pat, dynamiczna promocja i losowanie bezpiecznej pozycji startowej. Pyta `CardHooks` ogólnie o efekty kart, nie zna konkretnych ID. |
 | `cards/card_registry.gd` | Dane kart: id, nazwa, opis, deklarowane hooki oraz walidacja niekompatybilnych par (`is_compatible`). |
 | `cards/card_hooks.gd` | Jedyne miejsce mapujące hooki (moves/capture/attacks/blocked_squares/win_condition/after_move/stalemate) na konkretne ID kart; `game_rules.gd` i `main.gd` wołają je generycznie. |
 | `ustawianie.gd` | Kreator armii, budżet punktów, drag-and-drop; przełącznik dwóch loadoutów i przycisk otwierający kolekcję kart. |
@@ -277,14 +295,16 @@ Kolekcja kart nadal mieści się na jednej stronie (12 ≤ 16/stronę), więc pa
 | `pozycja_osobista.gd` | Autoload przechowujący dwa loadouty (układ + karta), profil nicku, ustawienia (wyciszenie muzyki, podświetlanie ruchów, przypisania klawiszy) i deterministyczny kolor gracza — wszystko trwale zapisywane w `profile.cfg`. |
 | `ustawienia.gd` | Autoload z nakładką ustawień/pauzy nad każdą sceną: dźwięk, podświetlanie ruchów, mapa klawiszy, wyjście z meczu. Nie pauzuje drzewa (`NetworkManager` musi dalej działać) — sceny pollujące mysz pytają `Ustawienia.is_open()`. |
 | `figura.gd` | Prezentacja figury jako billboardu `Sprite3D`, typ, kolor i promocja (bez własnego hitboxa — trafienia liczy `stoi_figura()` po polu pod myszą). Modele 3D przekazuje do `piece_pixel_render.gd`, który fotografuje je wraz z czarnym konturem do 80×80. |
-| `board_tile.gd` | Klasa `BoardTile`: jedno pole planszy z modelu `pole.glb` (materiały, normalizacja rozmiaru modelu, oświetlenie planszy) wraz z animacją lewitacji. Wspólna dla meczu i kreatora armii. |
+| `board_tile.gd` | Klasa `BoardTile`: jedno pole planszy z modelu `pole.glb` (materiały, normalizacja rozmiaru modelu, oświetlenie planszy) wraz z animacją lewitacji, wyrastania nowego pola i pękania przy dziurze. Wspólna dla meczu i kreatora armii. |
 | `menu_sign_3d.gd` | Klasa `MenuSign3D`: jedna pozycja menu jako wiszący napis 3D — wczytanie modelu, wyśrodkowanie na własnym bounding boksie, materiał, kołysanie, stan najechania i rzutowany na ekran prostokąt trafień. Gdy model jest pusty lub go brak, buduje zastępczy `TextMesh`. |
 | `viewport_3d.gd` | Klasa `Viewport3D`: wspólna obsługa treści 3D wstawianej w sceny 2D — antyaliasing oraz `fit_to_pixels()` wymiarujące `SubViewport` w prawdziwych pikselach zamiast w jednostkach układu 2D. Używane przez obie plansze i menu. |
 | `hud.gd` | Liczniki dodatkowych pól i dziur (dziury tylko dla strony z kartą `board_hole`), nazwy stron oraz wyraźny wskaźnik tury w barwie nicku gracza. |
 | `rzut_moneta.gd`, `control.gd` | Zsynchronizowana, pełnoekranowa prezentacja rzutu monety 3D oraz przywracanie globalnych ustawień czasu/fizyki. |
 | `tlo_ekranu_glownego.gd` | Animowane tło menu/meczu: trzy warstwy grafiki na wycinkach trzech różnych sfer, dryfujące niezależnie; przyjmuje barwę od `main.gd`/`menu_glowne.gd`. |
-| `wynik.gd` | Placeholder ekranu wyniku po meczu; czyta dane z tymczasowych, nietrwałych pól w `PozycjaOsobista`. |
-| `tests/*.gd` | Headlessowy zestaw testów jednostkowych silnika zasad (`tests/run_tests.gd` jako punkt wejścia). |
+| `silnik_bota.gd` | Klasa `SilnikBota`: silnik bossów (alpha-beta na `GameRules`), uruchamiany w wątku przez `main.gd`. |
+| `dym.gd` | Kłąb dymu zasłaniający zbicie i zamianę skoczkiem. |
+| `tests/*.gd` | Headlessowy zestaw testów: jednostkowe silnika zasad (`tests/run_tests.gd`) oraz integracyjne meczu z botem (`test_bot_match.gd`), sandboxa (`test_sandbox.gd`) i rzutu monetą (`test_coin_online.gd`). |
+| `tools/mecz_z_botem.gd` | Szybki mecz z bossem z losowymi kartami i armiami. |
 
 Autoloady zdefiniowane w `project.godot`:
 
@@ -305,8 +325,11 @@ zryj-chess-main/
 ├── tests/                        # Headlessowy zestaw testów jednostkowych silnika zasad
 ├── assets/                       # Tekstury, modele, intro i grafiki menu
 ├── audio/                        # Muzyka i efekty dźwiękowe
-└── docs/compose/plans/           # Historyczne plany implementacji
+├── shaders/                      # Shadery figur, napisów menu i winiety ostrzeżenia
+└── tools/                        # Skrypty pomocnicze (szybki mecz z bossem)
 ```
+
+Gałęzie: główną gałęzią rozwoju jest `bez-szacha` (wszystko powyżej plus usunięcie szacha). `main` jest daleko w tyle (lipiec 2026). Na GitHubie zostały też starsze `codex`, `deepseek`, `3d-board`, `triangle-edge-experiment` (w całości zawarte w `bez-szacha`) oraz `mimo` i `powrot` z lipca, które mają własne, niescalone commity.
 
 Poza katalogiem gry, w `C:\Users\Mariusz\Desktop\vibe code\files\` znajdują się:
 
@@ -369,7 +392,8 @@ Stan wdrożenia:
 2. **Weryfikacja gotowości MVP:** pełny mecz online, od ustawienia armii po mata, bez pomocy dewelopera i bez restartu z powodu błędu sieci, powtarzalny kilka razy z rzędu.
 3. **Rozbudowa kolekcji kart:** kolejne karty dodaje się przez `card_registry.gd`/`card_hooks.gd`; ekran kolekcji (`karty.gd`) już wspiera paginację po 16 kart, więc UI skaluje się bez dodatkowych zmian.
 4. **Doprecyzowanie balansu:** armia, karty i rozmiar planszy.
-5. **Specyfikacja kampanii:** pierwsza lokacja, jeden boss, jedna nagroda-karta i zapis progresu.
+5. **Bossowie:** kolejni bossowie z przegiętymi zdolnościami albo zaskryptowanymi ruchami; decyzja, czy scalić `bez-szacha` (gra bez szacha) z resztą.
+6. **Specyfikacja kampanii:** pierwsza lokacja, jeden boss, jedna nagroda-karta i zapis progresu.
 
 ---
 
