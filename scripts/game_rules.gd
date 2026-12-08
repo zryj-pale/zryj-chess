@@ -22,13 +22,26 @@ static func king_count(pieces: Array, color: String) -> int:
 
 # Bare king vs bare king: neither side can force the other king off the
 # board, so the match is a dead draw regardless of whose turn it is. Deliberately narrow -
-# only the exact "nothing left but the two last kings" case - rather than a
-# full insufficient-material table, since that's the scenario that's
-# actually reachable by playing the game out.
-static func is_dead_position(pieces: Array) -> bool:
-	if pieces.size() != 2:
+# only the exact "nothing left but the two last kings" case, or kings plus
+# pawns that indestructible_pawns has made permanently immobile and
+# uncapturable - rather than a full insufficient-material table, since
+# those are the scenarios actually reachable by playing the game out.
+# A cracked pawn has lost that protection (can_break_indestructible already
+# finished it off for good), so it keeps the game alive: a king can still
+# walk up and take it, same as a normal pawn.
+static func is_dead_position(pieces: Array, cards: Dictionary = {}) -> bool:
+	if pieces.size() == 2 and str(pieces[0]["type"]) == "K" and str(pieces[1]["type"]) == "K":
+		return true
+	if not CardRegistry.any_has(cards, "indestructible_pawns"):
 		return false
-	return str(pieces[0]["type"]) == "K" and str(pieces[1]["type"]) == "K"
+	for piece in pieces:
+		var type := str(piece["type"])
+		if type == "K":
+			continue
+		if type == "P" and CardHooks.is_capture_blocked(cards, piece):
+			continue
+		return false
+	return true
 
 ## Could the opponent capture `color`'s last king right now? There is no
 ## check rule - any move is legal and taking the last king wins (see

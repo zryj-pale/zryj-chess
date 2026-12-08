@@ -952,7 +952,7 @@ func _finish_after_move(mover: String) -> void:
 		"b": bialy_tiles += 1
 		"c": czarny_tiles += 1
 	koniec_tury()
-	if GameRules.is_dead_position(_rules_pieces()):
+	if GameRules.is_dead_position(_rules_pieces(), active_cards):
 		koniec_gry("")
 		return
 	# No check rule: the sound only tells the side to move its king is hanging.

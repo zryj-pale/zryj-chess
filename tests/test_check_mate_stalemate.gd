@@ -57,4 +57,29 @@ static func run() -> TestSuite:
 	t.check("a single extra piece is enough to keep it alive",
 		not GameRules.is_dead_position(one_extra_piece))
 
+	# --- Dead position: kings plus pawns indestructible_pawns can never let
+	# --- anyone touch again (nothing left to crack them with) ---
+	var indestructible_cards := {"b": "indestructible_pawns", "c": ""}
+	var with_a_rook := [
+		{"type": "K", "color": "c", "x": 3, "y": 3},
+		{"type": "K", "color": "b", "x": 1, "y": 1},
+		{"type": "W", "color": "b", "x": 5, "y": 5},
+	]
+	t.check("a piece the card doesn't touch still keeps it alive",
+		not GameRules.is_dead_position(with_a_rook, indestructible_cards))
+	var frozen_pawns := [
+		{"type": "K", "color": "c", "x": 3, "y": 3},
+		{"type": "K", "color": "b", "x": 1, "y": 1},
+		{"type": "P", "color": "b", "x": 5, "y": 5},
+		{"type": "P", "color": "c", "x": 6, "y": 6},
+	]
+	t.check("kings with nothing but uncracked indestructible pawns is dead",
+		GameRules.is_dead_position(frozen_pawns, indestructible_cards))
+	t.check("the same pieces are not dead without the card",
+		not GameRules.is_dead_position(frozen_pawns))
+	var one_cracked: Array = frozen_pawns.duplicate(true)
+	one_cracked[2]["cracked"] = true
+	t.check("a single cracked pawn is still capturable, so the game stays alive",
+		not GameRules.is_dead_position(one_cracked, indestructible_cards))
+
 	return t

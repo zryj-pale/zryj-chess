@@ -199,7 +199,7 @@ func _after_move(pieces: Array, duck: Vector2i, mover: String, careful_duck: boo
 		return {"terminal": 1 if winner == mover else -1, "duck": duck}
 	if CardHooks.needs_extra_step_after_move(_cards):
 		duck = _place_duck(pieces, duck, mover, careful_duck)
-	if GameRules.is_dead_position(pieces):
+	if GameRules.is_dead_position(pieces, _cards):
 		return {"terminal": 0, "duck": duck}
 	return {"duck": duck}
 
