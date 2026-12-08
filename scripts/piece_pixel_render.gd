@@ -56,13 +56,18 @@ const BASE_TINT_STRENGTH := 1.0
 # figura.gd only ever reaches it as a luminance value, never as a hue, so it
 # can't turn a piece grey by itself. This is the hue steel pieces actually get.
 const STEEL_TINT := Color8(150, 158, 168)
+# boss_horda: stitched-together fabric patches. Their colours are the whole
+# point, so this skips the single-hue recolour above and keeps the model's
+# own textures instead of swapping them for wood.
+var _patchwork := false
 
-func configure(model: Node3D, delicate_edges := false, wood_tint := Color.WHITE, invert := false, brightness := 1.0, steel := false) -> void:
+func configure(model: Node3D, delicate_edges := false, wood_tint := Color.WHITE, invert := false, brightness := 1.0, steel := false, patchwork := false) -> void:
 	_delicate_edges = delicate_edges
 	_wood_tint = wood_tint
 	_invert = invert
 	_brightness = brightness
 	_steel = steel
+	_patchwork = patchwork
 	texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	shaded = false
 	alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
@@ -160,7 +165,7 @@ func _create_outline_pipeline() -> void:
 	var tint := STEEL_TINT if _steel else BASE_TINT
 	reduce_material.set_shader_parameter("tint_color", Vector3(tint.r, tint.g, tint.b))
 	reduce_material.set_shader_parameter("tint_reference_luminance", BASE_TINT_REFERENCE_LUMINANCE)
-	reduce_material.set_shader_parameter("tint_strength", BASE_TINT_STRENGTH)
+	reduce_material.set_shader_parameter("tint_strength", 0.0 if _patchwork else BASE_TINT_STRENGTH)
 	reduce_material.set_shader_parameter("brightness", _brightness)
 	reduce_material.set_shader_parameter("invert", _invert)
 	pixel_capture = _canvas_pass("PixelCapture80", RESOLUTION, outline_composite.get_texture(), reduce_material)
@@ -193,7 +198,7 @@ func _copy_meshes(node: Node, origin: Node3D) -> void:
 			var copy := MeshInstance3D.new()
 			copy.name = "%sFill" % source.name
 			copy.transform = origin.global_transform.affine_inverse() * source.global_transform
-			copy.mesh = FACE_SHADING.bake(source, copy.basis)
+			copy.mesh = FACE_SHADING.bake(source, copy.basis, _patchwork)
 			# Tint only the wood fill; outline and geometry passes stay unchanged.
 			for surface in copy.mesh.get_surface_count():
 				var material := copy.mesh.surface_get_material(surface) as StandardMaterial3D

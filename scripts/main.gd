@@ -1162,6 +1162,7 @@ func dodaj(typ: String, kolor: String, pole: Vector2i) -> void:
 	figura.kolor = kolor
 	figura.blueprint = kolor == bot_color
 	figura.niezniszczalny = typ == "P" and CardRegistry.any_has(active_cards, "indestructible_pawns")
+	figura.zombie = typ == "P" and CardRegistry.has(active_cards, kolor, "boss_horda")
 	board_root.add_child(figura)
 	figury.append(figura)
 	figura.position = _piece_position(pole)

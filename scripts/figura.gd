@@ -8,6 +8,9 @@ extends Node3D
 # indestructible_pawns: czy ta figura jest niezniszczalna (stalowy wygląd).
 # Ustawiać przed dodaniem do sceny - nie zmienia się w trakcie meczu.
 @export var niezniszczalny := false
+# boss_horda: pion hordy - pozszywany z łat materiału zombie zamiast drewna.
+# Ustawiać przed dodaniem do sceny, jak niezniszczalny.
+@export var zombie := false
 # tower_breaker/Mur: pierwsze starcie z niezniszczalną figurą tylko ją kruszy
 # zamiast zbijać (patrz CardHooks.is_capture_blocked()) - main.gd ustawia to
 # i wywołuje odswiez_wyglad().
@@ -25,6 +28,16 @@ const MODEL_SPRITE := preload("res://scripts/piece_pixel_render.gd")
 # inne figury (uszy skoczka, mitra gońca...) straciłyby sylwetkę przy
 # podobnej decymacji.
 const PIONEK_SKORUPA := preload("res://assets/nowe modele 3.10.2026/pionek_skorupa.glb")
+# boss_horda: lekko krzywe piony zszyte z łat tkanin, z czarnymi szwami.
+# Każdy pion hordy losuje jeden wariant, żeby horda nie była klonami.
+const PIONKI_ZOMBIE: Array[PackedScene] = [
+	preload("res://assets/nowe modele 3.10.2026/zombie/pionek_zombie_1.glb"),
+	preload("res://assets/nowe modele 3.10.2026/zombie/pionek_zombie_2.glb"),
+	preload("res://assets/nowe modele 3.10.2026/zombie/pionek_zombie_3.glb"),
+	preload("res://assets/nowe modele 3.10.2026/zombie/pionek_zombie_4.glb"),
+	preload("res://assets/nowe modele 3.10.2026/zombie/pionek_zombie_5.glb"),
+	preload("res://assets/nowe modele 3.10.2026/zombie/pionek_zombie_6.glb"),
+]
 
 # Node3D nie ma własnego modulate; kolor przekazujemy gotowym sprite'om.
 var modulate: Color = Color.WHITE:
@@ -97,8 +110,10 @@ func _ready() -> void:
 	# Must happen before _posadz_modele(), which measures the model it finds
 	# on the tile to sit it on its feet - swapping afterwards would leave it
 	# floating/sunk by whatever the decimated shell's bounds differ by.
-	if niezniszczalny and typ == "P":
-		_zastosuj_skorupe_pionka(model_dla("P", kolor))
+	if zombie and typ == "P":
+		_podmien_model_pionka(model_dla("P", kolor), PIONKI_ZOMBIE.pick_random())
+	elif niezniszczalny and typ == "P":
+		_podmien_model_pionka(model_dla("P", kolor), PIONEK_SKORUPA)
 	_posadz_modele()
 	_zastosuj_typ()
 
@@ -278,18 +293,19 @@ func model_dla(typ_figury: String, kolor_figury: String) -> Node3D:
 			return get_node_or_null("Zawartosc/MurSegment")
 	return null
 
-# indestructible_pawns: swaps the pawn wrapper's Model child for the
-# low-poly shell. Called once from _ready(), before _posadz_modele() measures
-# feet - niezniszczalny/typ are fixed at spawn (see the exports above), so
-# there is no later point where this needs to run again or be undone.
-func _zastosuj_skorupe_pionka(wrapper: Node3D) -> void:
+# indestructible_pawns / boss_horda: swaps the pawn wrapper's Model child for
+# the steel shell or the zombie patchwork. Called once from _ready(), before
+# _posadz_modele() measures feet - niezniszczalny/zombie/typ are fixed at
+# spawn (see the exports above), so there is no later point where this needs
+# to run again or be undone.
+func _podmien_model_pionka(wrapper: Node3D, scena: PackedScene) -> void:
 	if wrapper == null:
 		return
 	var stary := wrapper.get_node_or_null("Model")
 	if stary != null:
 		wrapper.remove_child(stary)
 		stary.queue_free()
-	var nowy: Node3D = PIONEK_SKORUPA.instantiate()
+	var nowy: Node3D = scena.instantiate()
 	nowy.name = "Model"
 	wrapper.add_child(nowy)
 
@@ -311,7 +327,12 @@ func _zastosuj_typ() -> void:
 			# once cracked, so the damage reads even before it's finished off.
 			wood_tint = Color(0.5, 0.53, 0.56) if not cracked else Color(0.4, 0.37, 0.34)
 		var jasnosc := PRZYCIEMNIENIE_CZARNYCH if kolor == "c" and not blueprint else 1.0
-		_model_sprite.configure(model, true, wood_tint, blueprint, jasnosc, niezniszczalny)
+		# The fabric colours are the whole look: no dark-side dimming or
+		# blueprint negative, which would turn pink stripes green.
+		var patchwork := zombie and typ == "P"
+		if patchwork:
+			jasnosc = 1.0
+		_model_sprite.configure(model, true, wood_tint, blueprint and not patchwork, jasnosc, niezniszczalny, patchwork)
 	($Zawartosc/tekstura as Sprite3D).visible = model == null
 	if model == null:
 		var nazwa: String = NAZWY.get(typ + kolor, NAZWY["Pb"])

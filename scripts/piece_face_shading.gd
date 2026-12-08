@@ -11,7 +11,9 @@ const DARKEST := 0.20
 const HIDE_PAINTED_FACE := true
 const UNMARKED_WOOD := preload("res://assets/skoczek czarny_wood texture.jpg")
 
-static func bake(source: MeshInstance3D, model_basis: Basis) -> ArrayMesh:
+# keep_texture: the model's own textures are the look (boss_horda's fabric
+# patches), so they must not be swapped for the plain wood.
+static func bake(source: MeshInstance3D, model_basis: Basis, keep_texture := false) -> ArrayMesh:
 	var result := ArrayMesh.new()
 	var normal_basis := model_basis.inverse().transposed()
 	for surface in source.mesh.get_surface_count():
@@ -45,7 +47,7 @@ static func bake(source: MeshInstance3D, model_basis: Basis) -> ArrayMesh:
 				builder.add_vertex(vertices[index])
 		var original := source.get_active_material(surface)
 		var material := original.duplicate() as StandardMaterial3D if original is StandardMaterial3D else StandardMaterial3D.new()
-		if HIDE_PAINTED_FACE:
+		if HIDE_PAINTED_FACE and not keep_texture:
 			material.albedo_texture = UNMARKED_WOOD
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.vertex_color_use_as_albedo = true
