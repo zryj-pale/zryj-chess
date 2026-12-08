@@ -818,7 +818,14 @@ func _apply_move(figura, cel: Vector2i) -> void:
 	var mover_piece: Dictionary = pieces_before[mover_index] if mover_index != -1 else {}
 	var castle := GameRules.find_castle_move(active_cards, pieces_before, dostepne_pola, mover_index, cel, duck_position)
 	var occupant = stoi_figura(cel)
+	var occupant_index := GameRules.piece_index_at(pieces_before, cel) if occupant != null else -1
+	var occupant_piece: Dictionary = pieces_before[occupant_index] if occupant_index != -1 else {}
 	var is_swap := occupant != null and CardHooks.piece_swaps_on_contact(active_cards, mover_piece)
+	# tower_breaker: a rook attacking an indestructible, not-yet-cracked piece
+	# neither swaps nor captures - it only cracks it (see
+	# GameRules.move_result()), so it has to stop one square short instead of
+	# landing on a square that's still occupied.
+	var is_crack := occupant != null and not is_swap and CardHooks.is_capture_blocked(active_cards, occupant_piece) and CardHooks.can_break_indestructible(active_cards, mover_piece)
 	var rook_figure = stoi_figura(castle["rook_from"]) if not castle.is_empty() else null
 	var start := pozycja(figura)
 	if is_swap:
@@ -832,9 +839,15 @@ func _apply_move(figura, cel: Vector2i) -> void:
 		else:
 			_teleportuj(figura, cel, false)
 		_teleportuj(occupant, start, dropped)
+	elif is_crack:
+		var step := Vector2i(signi(cel.x - start.x), signi(cel.y - start.y))
+		_przesun(figura, cel - step)
+		occupant.cracked = true
+		occupant.odswiez_wyglad()
+		$dzwiek/kruszenie.play()
 	else:
 		_przesun(figura, cel, GameRules.move_path(pieces_before, dostepne_pola, mover_index, cel, active_cards, duck_position))
-	if occupant and not is_swap:
+	if occupant and not is_swap and not is_crack:
 		zbicie(occupant, figura)
 	if rook_figure:
 		_przesun(rook_figure, castle["rook_to"])
@@ -847,6 +860,7 @@ func _apply_move(figura, cel: Vector2i) -> void:
 # Boss "Mur": moving one segment moves them all by the same offset, and each
 # crushes whatever stands where it lands (GameRules._wall_move_result()).
 func _apply_wall_move(figura, cel: Vector2i) -> void:
+	var pieces_before := _rules_pieces()
 	var delta := cel - pozycja(figura)
 	var moves: Array = [] # [segment, target]
 	for segment in figury:
@@ -857,10 +871,29 @@ func _apply_wall_move(figura, cel: Vector2i) -> void:
 		for move in moves:
 			if other != move[0] and other.typ != GameRules.WALL and pozycja(other) == move[1]:
 				crushed.append([other, move[0]])
+	# The wall is an OP boss ability: ramming up against an indestructible
+	# piece it can't actually reach cracks it instead (see
+	# GameRules._wall_move_result()) - the square just past where each
+	# segment lands.
+	var direction := Vector2i(signi(delta.x), signi(delta.y))
+	var cracked_now: Array = []
+	if direction != Vector2i.ZERO:
+		for move in moves:
+			var victim = stoi_figura(move[1] + direction)
+			if victim == null or victim.kolor == figura.kolor:
+				continue
+			var victim_index := GameRules.piece_index_at(pieces_before, pozycja(victim))
+			if victim_index != -1 and CardHooks.is_capture_blocked(active_cards, pieces_before[victim_index]):
+				cracked_now.append(victim)
 	for move in moves:
 		_przesun(move[0], move[1])
 	for pair in crushed:
 		zbicie(pair[0], pair[1])
+	for victim in cracked_now:
+		victim.cracked = true
+		victim.odswiez_wyglad()
+	if not cracked_now.is_empty():
+		$dzwiek/kruszenie.play()
 	_continue_after_move(kolor_posuniecia)
 
 func _begin_promotion(figura, mover: String) -> void:
@@ -1058,7 +1091,7 @@ func czy_szach(kolor: String) -> bool:
 func _rules_pieces() -> Array:
 	var result: Array = []
 	for figura in figury:
-		result.append({"type": str(figura.typ), "color": str(figura.kolor), "x": pozycja(figura).x, "y": pozycja(figura).y})
+		result.append({"type": str(figura.typ), "color": str(figura.kolor), "x": pozycja(figura).x, "y": pozycja(figura).y, "cracked": figura.cracked})
 	return result
 
 func _wire_pieces(color: String) -> Array:
@@ -1085,6 +1118,7 @@ func dodaj(typ: String, kolor: String, pole: Vector2i) -> void:
 	figura.typ = typ
 	figura.kolor = kolor
 	figura.blueprint = kolor == bot_color
+	figura.niezniszczalny = typ == "P" and CardRegistry.any_has(active_cards, "indestructible_pawns")
 	board_root.add_child(figura)
 	figury.append(figura)
 	figura.position = _piece_position(pole)

@@ -57,6 +57,26 @@ static func run() -> TestSuite:
 	var gap_target := _pieces([["M", "c", 2, 1], ["M", "c", 5, 1], ["K", "b", 1, 6], ["P", "b", 3, 4]])
 	t.check("a gap neither crushes nor stops the wall", Vector2i(2, 6) in GameRules.legal_moves(gap_target, board, 0, BOSS))
 
+	# --- cracks an indestructible piece instead of being blocked by it ---
+	var cards_indestructible := {"b": "indestructible_pawns", "c": "boss_mur"}
+	var cracking := _pieces(WALL_TOP + [["K", "b", 1, 6], ["P", "b", 2, 4]])
+	var crack_moves := GameRules.legal_moves(cracking, board, 0, cards_indestructible)
+	t.check("stops one row short of an indestructible piece instead of being fully blocked",
+		Vector2i(2, 3) in crack_moves and not Vector2i(2, 4) in crack_moves)
+	var after_crack := GameRules.move_result(cracking, board, 0, Vector2i(2, 3), cards_indestructible)
+	var pawn_index := GameRules.piece_index_at(after_crack, Vector2i(2, 4))
+	t.check("ramming into it cracks it instead of destroying it",
+		pawn_index != -1 and bool(after_crack[pawn_index].get("cracked", false)))
+	t.check("the wall itself stops short, not on top of it",
+		Vector2i(2, 3) in GameRules.wall_segments(after_crack, "c"))
+	var second_ram := GameRules.legal_moves(after_crack, board, 0, cards_indestructible)
+	t.check("once cracked, a second ram can finally reach its square",
+		Vector2i(2, 4) in second_ram)
+	var destroyed := GameRules.move_result(after_crack, board, 0, Vector2i(2, 4), cards_indestructible)
+	var destroyed_index := GameRules.piece_index_at(destroyed, Vector2i(2, 4))
+	t.check("the second ram crushes it for good",
+		destroyed_index != -1 and str(destroyed[destroyed_index]["type"]) == "M")
+
 	# --- blocked by the duck, like a rook ---
 	var ducked := GameRules.legal_moves(lone, board, 0, {"b": "duck_chess", "c": "boss_mur"}, Vector2i(4, 3))
 	t.check("the duck stops it before that step", Vector2i(2, 2) in ducked and not Vector2i(2, 3) in ducked)

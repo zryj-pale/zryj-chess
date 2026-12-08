@@ -10,6 +10,9 @@ uniform sampler2D geometry_texture : filter_nearest;
 uniform sampler2D triangle_texture : filter_nearest;
 uniform bool triangle_edges_enabled = false;
 uniform float triangle_opacity : hint_range(0.0, 1.0) = 0.28;
+// indestructible_pawns: brighten each edge toward a metal highlight instead
+// of darkening it, so the facets read as raised studs, not engraved lines.
+uniform bool triangle_highlight = false;
 uniform int radius : hint_range(1, 8) = 5;
 uniform float normal_threshold : hint_range(0.01, 1.0) = 0.12;
 uniform float internal_edge_opacity : hint_range(0.0, 1.0) = 1.0;
@@ -82,7 +85,14 @@ void fragment() {
 				fine_edge = max(fine_edge, textureLod(triangle_texture, (origin + vec2(float(x), float(y)) + 0.5) / size, 0.0).r);
 			}
 		}
-		model.rgb *= 1.0 - fine_edge * triangle_opacity;
+		if (triangle_highlight) {
+			// A flat white mix stands out as flecked noise against a uniform
+			// grey base; a proportional brighten (the mirror of the darkening
+			// branch below) keeps it readable as shading instead.
+			model.rgb *= 1.0 + fine_edge * triangle_opacity;
+		} else {
+			model.rgb *= 1.0 - fine_edge * triangle_opacity;
+		}
 	}
 	model.rgb = mix(model.rgb, vec3(0.0), internal_edge * internal_edge_opacity);
 	COLOR = model + outline * (1.0 - model.a);

@@ -5,6 +5,13 @@ extends Node3D
 # Figury botów i bossów: negatyw jasnego drewna ("blueprint"), w każdym kolorze.
 # Ustawiać przed dodaniem do sceny, albo wywołać promocja(typ), żeby odświeżyć.
 @export var blueprint := false
+# indestructible_pawns: czy ta figura jest niezniszczalna (stalowy wygląd).
+# Ustawiać przed dodaniem do sceny - nie zmienia się w trakcie meczu.
+@export var niezniszczalny := false
+# tower_breaker/Mur: pierwsze starcie z niezniszczalną figurą tylko ją kruszy
+# zamiast zbijać (patrz CardHooks.is_capture_blocked()) - main.gd ustawia to
+# i wywołuje odswiez_wyglad().
+var cracked := false
 
 # Modele stoją podstawą na kafelku. Ich rzeczywisty widok perspektywiczny
 # jest renderowany ze wspólną gęstością pikseli, także podczas ruchu.
@@ -220,6 +227,11 @@ func czas_do_zblizenia(odleglosc: float) -> float:
 	var x := 1.0 - pow(odleglosc / _slide_length, 1.0 / _slide_ease_power)
 	return maxf(x * _slide_duration - _slide_tween.get_total_elapsed_time(), 0.0)
 
+# Re-runs the model/texture setup without changing typ/kolor - for `cracked`
+# taking effect after it's flipped from outside (main.gd).
+func odswiez_wyglad() -> void:
+	_zastosuj_typ()
+
 func promocja(typ_figury) -> void:
 	typ = typ_figury
 	_zastosuj_typ()
@@ -266,8 +278,12 @@ func _zastosuj_typ() -> void:
 		$Zawartosc.add_child(_model_sprite)
 		# The knight's broad faces read brighter than the other wooden models.
 		var wood_tint := Color(0.88, 0.88, 0.88) if typ == "S" else Color.WHITE
+		if niezniszczalny:
+			# Steel instead of wood: a cold grey, dirtied and darkened a touch
+			# once cracked, so the damage reads even before it's finished off.
+			wood_tint = Color(0.5, 0.53, 0.56) if not cracked else Color(0.4, 0.37, 0.34)
 		var jasnosc := PRZYCIEMNIENIE_CZARNYCH if kolor == "c" and not blueprint else 1.0
-		_model_sprite.configure(model, true, wood_tint, blueprint, jasnosc)
+		_model_sprite.configure(model, true, wood_tint, blueprint, jasnosc, niezniszczalny)
 	($Zawartosc/tekstura as Sprite3D).visible = model == null
 	if model == null:
 		var nazwa: String = NAZWY.get(typ + kolor, NAZWY["Pb"])

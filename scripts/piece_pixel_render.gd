@@ -20,6 +20,10 @@ const OUTLINE_RADIUS := 2 # source pixels; 1 final pixel before ink-preserving r
 const TRIANGLE_EDGES_ENABLED := true
 const TRIANGLE_EDGE_OPACITY := 0.28
 const TRIANGLE_EDGE_WIDTH := 0.4675 # source pixels on each side, before 2x reduction
+# indestructible_pawns: every triangle edge brightened hard instead of the
+# usual faint wood-grain darkening, so the model's own low-poly facets read as
+# a riveted steel frame rather than carved wood.
+const STEEL_TRIANGLE_EDGE_OPACITY := 0.15
 
 var capture: SubViewport
 var geometry_capture: SubViewport
@@ -39,18 +43,25 @@ var _delicate_edges := false
 var _wood_tint := Color.WHITE
 var _invert := false
 var _brightness := 1.0
+var _steel := false
 # The base (white) pieces are lightened to the cream of the 2D rook sprite,
 # nudged slightly towards orange wood; the reference is the average luminance
 # of the untinted rendered wood.
 const BASE_TINT := Color8(236, 200, 132)
 const BASE_TINT_REFERENCE_LUMINANCE := 79.0 / 255.0
 const BASE_TINT_STRENGTH := 1.0
+# indestructible_pawns: the pixel-reduce pass below recolours every piece to
+# BASE_TINT at full strength, by luminance alone - the grey _wood_tint set in
+# figura.gd only ever reaches it as a luminance value, never as a hue, so it
+# can't turn a piece grey by itself. This is the hue steel pieces actually get.
+const STEEL_TINT := Color8(150, 158, 168)
 
-func configure(model: Node3D, delicate_edges := false, wood_tint := Color.WHITE, invert := false, brightness := 1.0) -> void:
+func configure(model: Node3D, delicate_edges := false, wood_tint := Color.WHITE, invert := false, brightness := 1.0, steel := false) -> void:
 	_delicate_edges = delicate_edges
 	_wood_tint = wood_tint
 	_invert = invert
 	_brightness = brightness
+	_steel = steel
 	texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	shaded = false
 	alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
@@ -127,7 +138,13 @@ func _create_outline_pipeline() -> void:
 	if _delicate_edges:
 		composite_material.set_shader_parameter("internal_edge_opacity", 0.5)
 	composite_material.set_shader_parameter("triangle_edges_enabled", TRIANGLE_EDGES_ENABLED)
-	composite_material.set_shader_parameter("triangle_opacity", 0.14 if _delicate_edges else TRIANGLE_EDGE_OPACITY)
+	var triangle_opacity := TRIANGLE_EDGE_OPACITY
+	if _steel:
+		triangle_opacity = STEEL_TRIANGLE_EDGE_OPACITY
+	elif _delicate_edges:
+		triangle_opacity = 0.14
+	composite_material.set_shader_parameter("triangle_opacity", triangle_opacity)
+	composite_material.set_shader_parameter("triangle_highlight", _steel)
 	if triangle_capture != null:
 		composite_material.set_shader_parameter("triangle_texture", triangle_capture.get_texture())
 	outline_composite = _canvas_pass("OutlineComposite160", SOURCE_RESOLUTION, capture.get_texture(), composite_material)
@@ -138,7 +155,8 @@ func _create_outline_pipeline() -> void:
 	var reduce_material := ShaderMaterial.new()
 	reduce_material.shader = PIXEL_REDUCE_SHADER
 	reduce_material.set_shader_parameter("source_texture", outline_composite.get_texture())
-	reduce_material.set_shader_parameter("tint_color", Vector3(BASE_TINT.r, BASE_TINT.g, BASE_TINT.b))
+	var tint := STEEL_TINT if _steel else BASE_TINT
+	reduce_material.set_shader_parameter("tint_color", Vector3(tint.r, tint.g, tint.b))
 	reduce_material.set_shader_parameter("tint_reference_luminance", BASE_TINT_REFERENCE_LUMINANCE)
 	reduce_material.set_shader_parameter("tint_strength", BASE_TINT_STRENGTH)
 	reduce_material.set_shader_parameter("brightness", _brightness)

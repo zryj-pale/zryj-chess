@@ -125,9 +125,13 @@ static func is_legal_move(pieces: Array, board: Array[Vector2i], index: int, tar
 
 ## The pieces after the piece at `index` moves to `target` (a pseudo-move:
 ## pass only targets from pseudo_moves()), as a new array - castling moves the
-## rook too, knight_swap trades places, anything else captures. Returns [] when
-## the move is illegal: capturing its own or an uncapturable piece. Leaving
-## the own king hanging is legal - there is no check rule.
+## rook too, knight_swap trades places, anything else captures. A rook under
+## tower_breaker attacking an indestructible piece that isn't cracked yet
+## neither moves to `target` nor captures it: it halts one square short and
+## marks it "cracked" (see CardHooks.is_capture_blocked()), capturable by
+## anything from then on. Returns [] when the move is illegal: capturing its
+## own or a still-protected indestructible piece. Leaving the own king hanging
+## is legal - there is no check rule.
 ## This is the one place a move is applied, for the rules and the bot alike.
 ## Promotion is not applied here; the moved piece keeps its type.
 static func move_result(pieces: Array, board: Array[Vector2i], index: int, target: Vector2i, cards: Dictionary = {}, duck: Vector2i = Vector2i(-99, -99)) -> Array:
@@ -157,8 +161,16 @@ static func move_result(pieces: Array, board: Array[Vector2i], index: int, targe
 			return simulated
 		if str(occupant["color"]) == color:
 			return []
-		if CardHooks.is_piece_neutralized(cards, occupant):
-			return []
+		if CardHooks.is_capture_blocked(cards, occupant):
+			if not CardHooks.can_break_indestructible(cards, moving):
+				return []
+			# Cracks it instead of capturing: too tough to actually land on,
+			# so the attacker only gets as far as the square just before it.
+			var step := Vector2i(signi(target.x - _position(moving).x), signi(target.y - _position(moving).y))
+			simulated[occupant_index]["cracked"] = true
+			simulated[index]["x"] = target.x - step.x
+			simulated[index]["y"] = target.y - step.y
+			return simulated
 		simulated.remove_at(occupant_index)
 		if occupant_index < index:
 			index -= 1
@@ -451,7 +463,7 @@ static func _bouncing_routes(pieces: Array, board: Array[Vector2i], start: Vecto
 			var occupant := piece_index_at(pieces, next)
 			if occupant != -1:
 				var occ: Dictionary = pieces[occupant]
-				if CardHooks.is_piece_neutralized(cards, occ):
+				if CardHooks.is_capture_blocked(cards, occ):
 					dir = -dir
 					if pos != start:
 						bounces.append(pos)
@@ -477,8 +489,10 @@ static func wall_segments(pieces: Array, color: String) -> Array[Vector2i]:
 #    over a hole (or a missing square) as long as at least two segments (or
 #    every one left, if fewer) stand on real squares - at every step on the
 #    way, not just where it stops;
-#  - the duck, a piece of its own colour or an uncapturable piece stops it
-#    before that step, like a rook;
+#  - the duck, a piece of its own colour or an indestructible piece that
+#    isn't cracked yet stops it before that step, like a rook - but ramming up
+#    against the latter cracks it in place (see _wall_move_result()), so a
+#    second push through the same spot crushes it like any other piece;
 #  - the step on which any segment lands on enemy pieces crushes all of them
 #    at once and ends the slide. Gaps left by captured segments neither crush
 #    nor support.
@@ -520,7 +534,7 @@ static func _wall_steps(pieces: Array, board: Array[Vector2i], color: String, ca
 				var occupant = occupants.get(square)
 				if occupant == null or (str(occupant["type"]) == WALL and str(occupant["color"]) == color):
 					continue # empty, or a square its own wall is just leaving
-				if str(occupant["color"]) == color or CardHooks.is_piece_neutralized(cards, occupant):
+				if str(occupant["color"]) == color or CardHooks.is_capture_blocked(cards, occupant):
 					stopped = true
 					break
 				crushes = true
@@ -545,7 +559,7 @@ static func _wall_move_result(pieces: Array, color: String, delta: Vector2i, car
 			continue
 		if not _position(piece) in landing:
 			continue
-		if str(piece["color"]) == color or CardHooks.is_piece_neutralized(cards, piece):
+		if str(piece["color"]) == color or CardHooks.is_capture_blocked(cards, piece):
 			return []
 		victims.append(index)
 	var simulated: Array = pieces.duplicate(true)
@@ -556,4 +570,16 @@ static func _wall_move_result(pieces: Array, color: String, delta: Vector2i, car
 	victims.reverse()
 	for index in victims:
 		simulated.remove_at(index)
+	# The wall is an OP boss ability: it can always crack an indestructible
+	# piece it rams up against, even where it can't actually land on it (see
+	# _wall_steps() - that's exactly what stopped it here). The square just
+	# past where it comes to rest is that piece; a second ram, once it's
+	# already cracked, crushes it normally through the branch above instead.
+	var direction := Vector2i(signi(delta.x), signi(delta.y))
+	if direction != Vector2i.ZERO:
+		for square in landing:
+			var beyond := square + direction
+			var occ_index := piece_index_at(simulated, beyond)
+			if occ_index != -1 and str(simulated[occ_index]["color"]) != color and CardHooks.is_capture_blocked(cards, simulated[occ_index]):
+				simulated[occ_index]["cracked"] = true
 	return simulated

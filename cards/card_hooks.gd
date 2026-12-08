@@ -15,6 +15,19 @@ static func is_piece_neutralized(cards: Dictionary, piece: Dictionary) -> bool:
 		return true
 	return false
 
+## capture: is `piece` currently protected from being captured? Same as
+## is_piece_neutralized(), except a piece that has already been cracked (see
+## can_break_indestructible()) has lost that protection - anything that would
+## normally capture it can finish it off, tower_breaker or not.
+static func is_capture_blocked(cards: Dictionary, piece: Dictionary) -> bool:
+	return is_piece_neutralized(cards, piece) and not bool(piece.get("cracked", false))
+
+## capture: can `attacker` crack an indestructible piece instead of being
+## stopped by it outright (tower_breaker)? Mur's wall can always do this too,
+## but as a boss ability, not a card - see GameRules._wall_move_result().
+static func can_break_indestructible(cards: Dictionary, attacker: Dictionary) -> bool:
+	return str(attacker.get("type", "")) == "W" and CardRegistry.has(cards, str(attacker.get("color", "")), "tower_breaker")
+
 ## blocked_squares: is this square currently off-limits to movement/attacks
 ## (duck_chess: the duck's square)?
 static func is_square_blocked(cards: Dictionary, square: Vector2i, duck_position: Vector2i) -> bool:

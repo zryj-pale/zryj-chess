@@ -17,6 +17,7 @@ const CARDS := {
 	"omni_pawns": {"name": "Wszechkierunkowe piony", "description": "Piony mogą ruszać się o jedno pole w dowolną stronę (góra/dół/lewo/prawo), ale nadal biją tylko po skosie do przodu.", "hooks": ["moves"]},
 	"board_hole": {"name": "Dziura w planszy", "description": "Na klawisz X zamieniasz jedno wolne pole w trwałą, niezniszczalną dziurę — przeciwieństwo dokładania pola. Masz jedną dziurę na mecz.", "hooks": ["blocked_squares"]},
 	"board_10x10": {"name": "Wielka plansza", "description": "Plansza może zostać rozszerzona aż do 10×10 zamiast standardowego 8×8.", "hooks": ["board_bounds"]},
+	"tower_breaker": {"name": "Łamacz wież", "description": "Twoja wieża potrafi niszczyć niezniszczalne figury - pierwsze starcie tylko je pęka (wieża zatrzymuje się pole wcześniej), dopiero drugie je faktycznie niszczy.", "hooks": ["capture"]},
 }
 
 # Boss-only rule sets. They work through the same hooks as cards, but are

@@ -1,10 +1,10 @@
 class_name TestNewCards
 extends RefCounted
 
-# Covers the 5 rule-engine cards added after the original five:
-# knight_swap, bouncing_bishop, castling, double_step_pawns, omni_pawns.
-# board_hole and board_10x10 are exercised in main.gd (no pure GameRules
-# surface of their own beyond CardHooks.starting_holes()/board_max()).
+# Covers the rule-engine cards added after the original five:
+# knight_swap, bouncing_bishop, castling, double_step_pawns, omni_pawns,
+# tower_breaker. board_hole and board_10x10 are exercised in main.gd (no pure
+# GameRules surface of their own beyond CardHooks.starting_holes()/board_max()).
 
 static func run() -> TestSuite:
 	var t := TestSuite.new("new cards")
@@ -124,5 +124,35 @@ static func run() -> TestSuite:
 		omni_moves.has(Vector2i(3, 2)))
 	t.check("omni_pawns: cannot capture sideways (forward-diagonal only)",
 		not GameRules.is_legal_move(omni_pieces, board, 0, Vector2i(4, 3), cards_omni))
+
+	# --- tower_breaker ---
+	var cards_breaker := {"b": "tower_breaker", "c": "indestructible_pawns"}
+	var breaker_pieces := [
+		{"type": "W", "color": "b", "x": 3, "y": 6},
+		{"type": "P", "color": "c", "x": 3, "y": 3},
+		{"type": "K", "color": "b", "x": 1, "y": 1},
+		{"type": "K", "color": "c", "x": 6, "y": 6},
+	]
+	t.check("tower_breaker: the rook can target an indestructible piece's square",
+		GameRules.is_legal_move(breaker_pieces, board, 0, Vector2i(3, 3), cards_breaker))
+	var cracked_result := GameRules.move_result(breaker_pieces, board, 0, Vector2i(3, 3), cards_breaker)
+	var pawn_index := GameRules.piece_index_at(cracked_result, Vector2i(3, 3))
+	t.check("tower_breaker: first hit stops one square short instead of capturing",
+		GameRules.piece_index_at(cracked_result, Vector2i(3, 4)) == 0 and pawn_index != -1)
+	t.check("tower_breaker: the pawn survives, marked cracked",
+		pawn_index != -1 and bool(cracked_result[pawn_index].get("cracked", false)))
+	var second_hit := GameRules.move_result(cracked_result, board, 0, Vector2i(3, 3), cards_breaker)
+	t.check("tower_breaker: a second hit captures it like any ordinary piece",
+		GameRules.piece_index_at(second_hit, Vector2i(3, 3)) == 0 and second_hit.size() == 3)
+	t.check("without tower_breaker, the rook still can't touch it",
+		not GameRules.is_legal_move(breaker_pieces, board, 0, Vector2i(3, 3), {"b": "", "c": "indestructible_pawns"}))
+	var finishing_pieces := [
+		{"type": "S", "color": "b", "x": 1, "y": 2},
+		{"type": "P", "color": "c", "x": 3, "y": 3, "cracked": true},
+		{"type": "K", "color": "b", "x": 1, "y": 1},
+		{"type": "K", "color": "c", "x": 6, "y": 6},
+	]
+	t.check("a cracked indestructible piece can be captured by anything, no card needed",
+		GameRules.is_legal_move(finishing_pieces, board, 0, Vector2i(3, 3), {"b": "", "c": "indestructible_pawns"}))
 
 	return t
