@@ -31,12 +31,12 @@ static func run() -> TestSuite:
 	# Kat's two indestructible pawns: a shield, not part of the executioner.
 	t.check("Kat's pawns are indestructible", CardHooks.is_piece_neutralized(kat_cards, {"type": "P", "color": "c"}))
 	t.check("...the player's own pawns are not", not CardHooks.is_piece_neutralized(kat_cards, {"type": "P", "color": "b"}))
-	var shielded := _pieces([["K", "b", 1, 6], ["W", "b", 4, 6], ["S", "c", 3, 1], ["P", "c", 4, 2], ["P", "c", 3, 2]])
+	var shielded := _pieces([["K", "b", 1, 6], ["W", "b", 4, 6], ["S", "c", 3, 1], ["P", "c", 4, 2], ["P", "c", 2, 2]])
 	var rook_index := GameRules.piece_index_at(shielded, Vector2i(4, 6))
 	t.check("a rook can't take Kat's pawn", not Vector2i(4, 2) in GameRules.legal_moves(shielded, board, rook_index, kat_cards))
 	t.check("...and the pawn stops the rook's line", not Vector2i(4, 1) in GameRules.legal_moves(shielded, board, rook_index, kat_cards))
 	t.case("attacking only a pawn doesn't count: Kat executes", CardHooks.win_condition_winner(kat_cards, shielded, board, "b"), "c")
-	var kat_gone := _pieces([["K", "b", 1, 6], ["W", "b", 6, 6], ["P", "c", 3, 2], ["P", "c", 4, 2]])
+	var kat_gone := _pieces([["K", "b", 1, 6], ["W", "b", 6, 6], ["P", "c", 2, 2], ["P", "c", 4, 2]])
 	t.case("knight taken, pawns still standing: the player wins", CardHooks.win_condition_winner(kat_cards, kat_gone, board, "b"), "b")
 	var breaker_cards := {"b": "tower_breaker", "c": "boss_kat"}
 	var cracked := GameRules.move_result(shielded, board, rook_index, Vector2i(4, 2), breaker_cards)
