@@ -41,7 +41,9 @@ const BOSSES := [
 		"army": [["M", Vector2i(2, 1)], ["M", Vector2i(3, 1)], ["M", Vector2i(4, 1)], ["M", Vector2i(5, 1)]],
 		"description": "Cztery wieże złączone w jeden mur. Suną razem jak wieża i miażdżą wszystko, na czym staną. Zbij wszystkie 4 części - przegrywasz, gdy zostanie ci sam król albo gdy nie masz ruchu."},
 	{"name": "Kat", "card": "boss_kat", "music": "termofor", "tiles": 3,
-		"army": [["S", Vector2i(3, 1)], ["P", Vector2i(2, 2)], ["P", Vector2i(5, 2)]],
+		# An extra row behind the boss's last line, middle four squares only.
+		"extra_tiles": [Vector2i(2, 0), Vector2i(3, 0), Vector2i(4, 0), Vector2i(5, 0)],
+		"army": [["S", Vector2i(3, 0)], ["P", Vector2i(2, 2)], ["P", Vector2i(5, 2)]],
 		"description": "Skoczek osłonięty dwoma niezniszczalnymi pionami, bez armii. Zaczyna pierwszy. Od twojej drugiej tury na koniec każdej z nich któraś twoja figura musi atakować Kata, inaczej ścina twojego króla. Zbij go - przegrywasz też, gdy zostanie ci sam król."},
 	{"name": "Goniec Kolorów", "card": "boss_goniec_kolorow", "music": "termofor", "tiles": 4,
 		"army": [],
@@ -499,6 +501,9 @@ func _begin_boss_fight(boss: Dictionary, loadout_index: int) -> void:
 		for piece in loadout.get("ustawienie", []):
 			dodaj(str(piece[0]), "c", Vector2i(piece[1].x, 7 - piece[1].y))
 	else:
+		# Squares the boss brings with it, laid before its army stands on them.
+		for pole in boss.get("extra_tiles", []):
+			dodaj_pole(pole)
 		for piece in boss["army"]:
 			dodaj(str(piece[0]), "c", piece[1])
 	if str(boss["card"]) == "boss_goniec_kolorow" and _setup_boss_color_bishop():
