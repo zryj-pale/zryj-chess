@@ -39,7 +39,7 @@ static func is_square_blocked(cards: Dictionary, square: Vector2i, duck_position
 ## alone (racing_kings: a king reached the far edge)? Returns the winner
 ## color, or "" if no active card ends the game this way.
 # executioner_armed: false for the player's very first turn against boss_kat -
-# Kat moves first, and the player gets that one turn to come after it before
+# Kat (like every boss) moves first, and the player gets that one turn to come after it before
 # the execution rule starts counting.
 static func win_condition_winner(cards: Dictionary, pieces: Array, board: Array[Vector2i], mover: String, executioner_armed := true) -> String:
 	if CardRegistry.has(cards, mover, "racing_kings") and GameRules.reached_opposite_edge(pieces, board, mover):

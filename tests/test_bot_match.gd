@@ -134,17 +134,28 @@ func run() -> void:
 	warn.queue_free()
 	await process_frame
 
-	# A boss fight skips the coin toss and the player always starts.
-	var fight = load("res://scenes/main.tscn").instantiate()
-	root.add_child(fight)
-	await process_frame
-	for child in fight.get_children():
-		if child is PanelContainer and child != fight.promotion_picker:
-			child.queue_free()
-	fight.kolor_posuniecia = "c"
-	fight._begin_boss_fight(fight.BOSSES[1], 0)
-	check("boss fight: no coin, the player moves first", fight.coin_window == null and fight.input_enabled and fight.kolor_posuniecia == "b")
-	fight.queue_free()
-	await process_frame
+	# A boss fight skips the coin toss and every boss opens with its own move.
+	for boss_index in range(5):
+		var fight = load("res://scenes/main.tscn").instantiate()
+		root.add_child(fight)
+		await process_frame
+		for child in fight.get_children():
+			if child is PanelContainer and child != fight.promotion_picker:
+				child.queue_free()
+		fight.kolor_posuniecia = "b"
+		var boss: Dictionary = fight.BOSSES[boss_index]
+		fight._begin_boss_fight(boss, 0)
+		var name := str(boss["name"])
+		# Goniec Kolorów's own setup can wipe a king and end it on the spot.
+		if not fight.game_finished:
+			check(name + ": no coin, the boss moves first", fight.coin_window == null and fight.input_enabled and fight.kolor_posuniecia == "c")
+			check(name + ": only Kat spares the first reply", fight._kat_grace == (str(boss["card"]) == "boss_kat"))
+			for i in range(600):
+				await process_frame
+				if fight.kolor_posuniecia == "b" or fight.game_finished:
+					break
+			check(name + ": the boss's opening move lands, then it's the player's turn", fight.kolor_posuniecia == "b" or fight.game_finished)
+		fight.queue_free()
+		await process_frame
 	print("Bot match integration: ", failures, " failures")
 	quit(1 if failures else 0)

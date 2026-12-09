@@ -505,13 +505,12 @@ func _begin_boss_fight(boss: Dictionary, loadout_index: int) -> void:
 		return # a king stood on a doomed square - the fight is over before it starts
 	_refresh_player_colors()
 	_refresh_match_tint()
-	# No coin toss against a boss: the player moves first - except against
-	# Kat, which opens itself and spares the player's first reply.
+	# No coin toss against a boss: the boss always opens. Kat spares the
+	# player's first reply, so its execution can't strike before the player
+	# has had a single move.
 	input_enabled = false
-	kolor_posuniecia = "b"
-	if str(boss["card"]) == "boss_kat":
-		kolor_posuniecia = "c"
-		_kat_grace = true
+	kolor_posuniecia = "c"
+	_kat_grace = str(boss["card"]) == "boss_kat"
 	coin_finished = true
 	_try_finish_coin()
 
