@@ -9,11 +9,12 @@ extends RefCounted
 
 ## moves / capture / attacks: does an active card remove this piece from
 ## play entirely (indestructible_pawns: pawns can't move, attack or be
-## captured)?
+## captured)? boss_kat's own two pawns work the same way - a shield in front
+## of the executioner, nothing more.
 static func is_piece_neutralized(cards: Dictionary, piece: Dictionary) -> bool:
-	if CardRegistry.any_has(cards, "indestructible_pawns") and str(piece.get("type", "")) == "P":
-		return true
-	return false
+	if str(piece.get("type", "")) != "P":
+		return false
+	return CardRegistry.any_has(cards, "indestructible_pawns") or CardRegistry.has(cards, str(piece.get("color", "")), "boss_kat")
 
 ## capture: is `piece` currently protected from being captured? Same as
 ## is_piece_neutralized(), except a piece that has already been cracked (see
@@ -59,9 +60,11 @@ static func win_condition_winner(cards: Dictionary, pieces: Array, board: Array[
 			if GameRules.wall_segments(pieces, boss).is_empty():
 				return hero
 		else:
+			# Kat's indestructible pawns are only a shield: once the
+			# executioner itself is gone, the fight is won.
 			var boss_alive := false
 			for piece in pieces:
-				if str(piece["color"]) == boss:
+				if str(piece["color"]) == boss and not is_piece_neutralized(cards, piece):
 					boss_alive = true
 					break
 			if not boss_alive:
@@ -80,7 +83,7 @@ static func win_condition_winner(cards: Dictionary, pieces: Array, board: Array[
 		if executioner_armed and mover == hero and CardRegistry.has(cards, boss, "boss_kat"):
 			var under_attack := false
 			for piece in pieces:
-				if str(piece["color"]) == boss and GameRules.is_square_attacked(pieces, board, Vector2i(int(piece["x"]), int(piece["y"])), hero, cards):
+				if str(piece["color"]) == boss and not is_piece_neutralized(cards, piece) and GameRules.is_square_attacked(pieces, board, Vector2i(int(piece["x"]), int(piece["y"])), hero, cards):
 					under_attack = true
 					break
 			if not under_attack:

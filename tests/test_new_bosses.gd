@@ -28,6 +28,21 @@ static func run() -> TestSuite:
 	t.check("a boxed-in Kat doesn't pass - it's a real stalemate", not CardHooks.passes_when_stuck(kat_cards, "c"))
 	t.case("stalemating Kat is a draw", CardHooks.stalemate_winner(kat_cards, "c"), "")
 	t.case("a stalemated player still loses to boss_kat", CardHooks.stalemate_winner(kat_cards, "b"), "c")
+	# Kat's two indestructible pawns: a shield, not part of the executioner.
+	t.check("Kat's pawns are indestructible", CardHooks.is_piece_neutralized(kat_cards, {"type": "P", "color": "c"}))
+	t.check("...the player's own pawns are not", not CardHooks.is_piece_neutralized(kat_cards, {"type": "P", "color": "b"}))
+	var shielded := _pieces([["K", "b", 1, 6], ["W", "b", 4, 6], ["S", "c", 3, 1], ["P", "c", 4, 2], ["P", "c", 3, 2]])
+	var rook_index := GameRules.piece_index_at(shielded, Vector2i(4, 6))
+	t.check("a rook can't take Kat's pawn", not Vector2i(4, 2) in GameRules.legal_moves(shielded, board, rook_index, kat_cards))
+	t.check("...and the pawn stops the rook's line", not Vector2i(4, 1) in GameRules.legal_moves(shielded, board, rook_index, kat_cards))
+	t.case("attacking only a pawn doesn't count: Kat executes", CardHooks.win_condition_winner(kat_cards, shielded, board, "b"), "c")
+	var kat_gone := _pieces([["K", "b", 1, 6], ["W", "b", 6, 6], ["P", "c", 3, 2], ["P", "c", 4, 2]])
+	t.case("knight taken, pawns still standing: the player wins", CardHooks.win_condition_winner(kat_cards, kat_gone, board, "b"), "b")
+	var breaker_cards := {"b": "tower_breaker", "c": "boss_kat"}
+	var cracked := GameRules.move_result(shielded, board, rook_index, Vector2i(4, 2), breaker_cards)
+	var hit_pawn := GameRules.piece_index_at(cracked, Vector2i(4, 2))
+	t.check("tower_breaker cracks Kat's pawn like any indestructible one", hit_pawn != -1 and bool(cracked[hit_pawn].get("cracked", false)))
+
 	# Kat moves first; the player's first reply is spared the execution.
 	t.case("first turn: unattacked Kat doesn't execute yet", CardHooks.win_condition_winner(kat_cards, unguarded, board, "b", false), "")
 	t.case("first turn: a bare king still loses", CardHooks.win_condition_winner(kat_cards, _pieces([["K", "b", 1, 6], ["S", "c", 4, 4]]), board, "b", false), "c")

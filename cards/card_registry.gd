@@ -24,7 +24,7 @@ const CARDS := {
 # never offered in loadouts, the sandbox or online - all_ids() skips them.
 const BOSS_CARDS := {
 	"boss_mur": {"name": "Mur", "description": "Cztery wieże złączone w jeden mur: suną razem i miażdżą wszystko, na czym staną. Zbij wszystkie 4 części, zanim zostanie ci sam król.", "hooks": ["win_condition", "stalemate", "pass"]},
-	"boss_kat": {"name": "Kat", "description": "Jedna figura - skoczek, bez armii. Jeśli na koniec twojej tury żadna twoja figura nie atakuje Kata, ścina twojego króla. Przegrywasz też, gdy zostanie ci sam król.", "hooks": ["win_condition", "stalemate"]},
+	"boss_kat": {"name": "Kat", "description": "Skoczek osłonięty dwoma niezniszczalnymi pionami (nieruchome, nie atakują, nie można ich bić), bez armii. Zaczyna pierwszy. Od twojej drugiej tury: jeśli na koniec twojej tury żadna twoja figura nie atakuje Kata, ścina twojego króla. Zbij skoczka, żeby wygrać. Przegrywasz też, gdy zostanie ci sam król.", "hooks": ["win_condition", "stalemate", "moves", "capture", "attacks"]},
 	"boss_goniec_kolorow": {"name": "Goniec Kolorów", "description": "Sam goniec, bez armii. Rzuca monetą i od razu niszczy wszystkie pola przeciwnego koloru - razem z figurami, które na nich stały. Przegrywasz, gdy zostanie ci sam król.", "hooks": ["win_condition", "stalemate"]},
 	"boss_horda": {"name": "Horda", "description": "Sześć pionów bez króla. Ich bicie nie usuwa twoich figur - zamienia je w kolejne piony hordy. Przegrywasz, gdy zostanie ci sam król.", "hooks": ["win_condition", "stalemate", "capture"]},
 }

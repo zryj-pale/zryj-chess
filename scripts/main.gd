@@ -41,8 +41,8 @@ const BOSSES := [
 		"army": [["M", Vector2i(2, 1)], ["M", Vector2i(3, 1)], ["M", Vector2i(4, 1)], ["M", Vector2i(5, 1)]],
 		"description": "Cztery wieże złączone w jeden mur. Suną razem jak wieża i miażdżą wszystko, na czym staną. Zbij wszystkie 4 części - przegrywasz, gdy zostanie ci sam król albo gdy nie masz ruchu."},
 	{"name": "Kat", "card": "boss_kat", "music": "termofor", "tiles": 3,
-		"army": [["S", Vector2i(3, 1)]],
-		"description": "Jedna figura - skoczek, bez armii. Zaczyna pierwszy. Od twojej drugiej tury na koniec każdej z nich któraś twoja figura musi atakować Kata, inaczej ścina twojego króla. Zbij go - przegrywasz też, gdy zostanie ci sam król."},
+		"army": [["S", Vector2i(3, 1)], ["P", Vector2i(3, 2)], ["P", Vector2i(4, 2)]],
+		"description": "Skoczek osłonięty dwoma niezniszczalnymi pionami, bez armii. Zaczyna pierwszy. Od twojej drugiej tury na koniec każdej z nich któraś twoja figura musi atakować Kata, inaczej ścina twojego króla. Zbij go - przegrywasz też, gdy zostanie ci sam król."},
 	{"name": "Goniec Kolorów", "card": "boss_goniec_kolorow", "music": "termofor", "tiles": 4,
 		"army": [],
 		"description": "Sam goniec, bez armii. Rzuca monetą i od razu niszczy wszystkie pola przeciwnego koloru - razem z figurami, które na nich stały. Przegrywasz, gdy zostanie ci sam król."},
@@ -1184,7 +1184,7 @@ func dodaj(typ: String, kolor: String, pole: Vector2i) -> void:
 	figura.typ = typ
 	figura.kolor = kolor
 	figura.blueprint = kolor == bot_color
-	figura.niezniszczalny = typ == "P" and CardRegistry.any_has(active_cards, "indestructible_pawns")
+	figura.niezniszczalny = typ == "P" and (CardRegistry.any_has(active_cards, "indestructible_pawns") or CardRegistry.has(active_cards, kolor, "boss_kat"))
 	figura.zombie = typ == "P" and CardRegistry.has(active_cards, kolor, "boss_horda")
 	board_root.add_child(figura)
 	figury.append(figura)
