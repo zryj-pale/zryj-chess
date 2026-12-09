@@ -37,6 +37,8 @@ const PIONKI_ZOMBIE: Array[PackedScene] = [
 	preload("res://assets/nowe modele 3.10.2026/zombie/pionek_zombie_4.glb"),
 	preload("res://assets/nowe modele 3.10.2026/zombie/pionek_zombie_5.glb"),
 	preload("res://assets/nowe modele 3.10.2026/zombie/pionek_zombie_6.glb"),
+	preload("res://assets/nowe modele 3.10.2026/zombie/pionek_zombie_7.glb"),
+	preload("res://assets/nowe modele 3.10.2026/zombie/pionek_zombie_8.glb"),
 ]
 
 # Node3D nie ma własnego modulate; kolor przekazujemy gotowym sprite'om.
