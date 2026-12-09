@@ -35,18 +35,18 @@ const MATERIAL_VALUES := {"P": 1, "S": 2, "G": 2, "W": 4, "H": 6, "K": 6, "M": 4
 # carries its special rules. "army": "mirror" fields the player's own
 # loadout, flipped to the top.
 const BOSSES := [
-	{"name": "Bot", "card": "", "army": "mirror", "music": "beat3",
+	{"name": "Bot", "card": "", "army": "mirror", "music": "beat3", "tiles": 2,
 		"description": "Zwykłe figury - twoje własne, w lustrzanym ustawieniu. Przewagę bierze z liczenia ruchów naprzód."},
-	{"name": "Mur", "card": "boss_mur", "music": "termofor",
+	{"name": "Mur", "card": "boss_mur", "music": "termofor", "tiles": 3,
 		"army": [["M", Vector2i(2, 1)], ["M", Vector2i(3, 1)], ["M", Vector2i(4, 1)], ["M", Vector2i(5, 1)]],
 		"description": "Cztery wieże złączone w jeden mur. Suną razem jak wieża i miażdżą wszystko, na czym staną. Zbij wszystkie 4 części - przegrywasz, gdy zostanie ci sam król albo gdy nie masz ruchu."},
-	{"name": "Kat", "card": "boss_kat", "music": "termofor",
+	{"name": "Kat", "card": "boss_kat", "music": "termofor", "tiles": 3,
 		"army": [["S", Vector2i(3, 1)]],
-		"description": "Jedna figura - skoczek, bez armii. Na koniec każdej twojej tury któraś twoja figura musi atakować Kata, inaczej ścina twojego króla. Zbij go - przegrywasz też, gdy zostanie ci sam król."},
-	{"name": "Goniec Kolorów", "card": "boss_goniec_kolorow", "music": "termofor",
+		"description": "Jedna figura - skoczek, bez armii. Zaczyna pierwszy. Od twojej drugiej tury na koniec każdej z nich któraś twoja figura musi atakować Kata, inaczej ścina twojego króla. Zbij go - przegrywasz też, gdy zostanie ci sam król."},
+	{"name": "Goniec Kolorów", "card": "boss_goniec_kolorow", "music": "termofor", "tiles": 4,
 		"army": [],
 		"description": "Sam goniec, bez armii. Rzuca monetą i od razu niszczy wszystkie pola przeciwnego koloru - razem z figurami, które na nich stały. Przegrywasz, gdy zostanie ci sam król."},
-	{"name": "Horda", "card": "boss_horda", "music": "termofor",
+	{"name": "Horda", "card": "boss_horda", "music": "termofor", "tiles": 2,
 		"army": [["P", Vector2i(1, 2)], ["P", Vector2i(2, 2)], ["P", Vector2i(3, 2)], ["P", Vector2i(4, 2)], ["P", Vector2i(5, 2)], ["P", Vector2i(6, 2)]],
 		"description": "Sześć pionów bez króla. Ich bicie nie usuwa twoich figur - zamienia je w kolejne piony hordy. Przegrywasz, gdy zostanie ci sam król."},
 ]
@@ -511,6 +511,9 @@ func _begin_boss_fight(boss: Dictionary, loadout_index: int) -> void:
 	input_enabled = false
 	kolor_posuniecia = "c"
 	_kat_grace = str(boss["card"]) == "boss_kat"
+	# Each boss has its own stock of tiles to add (SilnikBota spends them only
+	# when a tile clearly helps).
+	czarny_tiles = int(boss.get("tiles", czarny_tiles))
 	coin_finished = true
 	_try_finish_coin()
 
@@ -645,6 +648,8 @@ func _drive_bot() -> void:
 			"duck": duck_position,
 			"turn": kolor_posuniecia,
 			"kat_grace": _kat_grace,
+			"tiles": bialy_tiles if kolor_posuniecia == "b" else czarny_tiles,
+			"tile_squares": _free_tile_squares(),
 		}
 		_bot_thread = Thread.new()
 		_bot_thread.start(SilnikBota.wybierz_ruch.bind(state, bot_osobowosc))
@@ -657,6 +662,13 @@ func _play_bot_move(move: Dictionary) -> void:
 	# A side without moves has already been declared mated/stalemated.
 	if move.is_empty():
 		return
+	# Like the player, the boss lays its tile first and then moves.
+	if move.has("tile"):
+		var tile: Vector2i = move["tile"]
+		if tile in _free_tile_squares():
+			_apply_tile(tile)
+		else:
+			push_error("Bot chose a tile the rules reject: %s" % tile)
 	var figura = stoi_figura(move["from"])
 	if figura == null or not ruch(figura, move["to"]):
 		push_error("Bot chose a move the rules reject: %s" % move)
@@ -1222,6 +1234,18 @@ func generacja_pol(rozmiar: int) -> void:
 
 func pole_w_granicach(pole: Vector2i) -> bool:
 	return pole.x >= board_min and pole.x <= board_max and pole.y >= board_min and pole.y <= board_max
+
+# Every square a tile may go on right now - the same test stan_placement()
+# applies to the player's click: inside the size limit, not yet on the board,
+# not a permanent hole.
+func _free_tile_squares() -> Array[Vector2i]:
+	var squares: Array[Vector2i] = []
+	for y in range(board_min, board_max + 1):
+		for x in range(board_min, board_max + 1):
+			var pole := Vector2i(x, y)
+			if not pole_na_planszy(pole) and not (pole in holes):
+				squares.append(pole)
+	return squares
 
 func pole_na_planszy(pole: Vector2i) -> bool:
 	return pole in dostepne_pola

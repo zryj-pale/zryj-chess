@@ -8,12 +8,22 @@ extends RefCounted
 #
 # Stan gry to słownik:
 #   {"pieces": Array (jak GameRules), "board": Array[Vector2i],
-#    "cards": Dictionary, "duck": Vector2i, "turn": "b" | "c"}
-# Bot nie dokłada pól ani nie wybija dziur - gra tylko ruchem figur, promocją
-# i kaczką - ale poprawnie gra na planszy, którą zmienili ludzie.
+#    "cards": Dictionary, "duck": Vector2i, "turn": "b" | "c",
+#    "tiles": int (ile pól bot może jeszcze dołożyć),
+#    "tile_squares": Array[Vector2i] (gdzie wolno dołożyć pole),
+#    "kat_grace": bool}
+# Bot dokłada pole (przed ruchem, jak gracz), gdy to mu wyraźnie pomaga - patrz
+# _choose_tile(). Dziur nie wybija.
 
 const WIN := 100000
 const NO_DUCK := Vector2i(-99, -99)
+const NO_TILE := Vector2i(-99, -99)
+# Tile placement: how deep each candidate square is searched, the share of the
+# thinking time it may use, and how much better (in hundredths of a pawn) the
+# position must get before a tile is worth spending.
+const TILE_DEPTH := 2
+const TILE_TIME_SHARE := 0.4
+const TILE_MIN_GAIN := 50
 const PIECE_VALUES := {"P": 100, "S": 300, "G": 320, "W": 500, "H": 900, "K": 350, "M": 500}
 const PROMOTIONS := ["H", "S"]
 const QUIESCENCE_DEPTH := 4
@@ -38,6 +48,7 @@ var _rng := RandomNumberGenerator.new()
 var _kat_grace_ply := -1
 
 ## Zwraca {"from", "to", "promote", "duck", "score", "depth", "nodes"}
+## (plus "tile", jeśli bot dokłada przed ruchem pole)
 ## albo {} gdy strona na ruchu nie ma legalnego ruchu.
 static func wybierz_ruch(state: Dictionary, osobowosc: Dictionary = {}) -> Dictionary:
 	return new()._wybierz(state, osobowosc)
@@ -55,6 +66,66 @@ func _wybierz(state: Dictionary, osobowosc: Dictionary) -> Dictionary:
 	var pieces: Array = state["pieces"]
 	var duck: Vector2i = state.get("duck", NO_DUCK)
 	var color := str(state["turn"])
+	if _moves(pieces, duck, color, false).is_empty():
+		return {}
+	var budget := int(cfg["czas_ms"])
+	var tile := NO_TILE
+	var tile_squares: Array = state.get("tile_squares", [])
+	if int(state.get("tiles", 0)) > 0 and not tile_squares.is_empty():
+		var started := Time.get_ticks_msec()
+		tile = _choose_tile(pieces, duck, color, tile_squares, int(budget * TILE_TIME_SHARE))
+		budget = maxi(budget - (Time.get_ticks_msec() - started), 1)
+		if tile != NO_TILE:
+			_board.append(tile)
+	var result := _search_root(pieces, duck, color, cfg, budget)
+	if tile != NO_TILE:
+		result["tile"] = tile
+	return result
+
+# Tile placement, like the player's: one extra square before the move, free
+# of charge. Each free square gets a shallow search; a tile goes down only if
+# it beats playing on the current board by TILE_MIN_GAIN - it wins material,
+# opens an escape or a win - never just to spend one. Squares nearest the
+# bot's own pieces are tried first, so a tight budget still covers those.
+func _choose_tile(pieces: Array, duck: Vector2i, color: String, squares: Array, budget_ms: int) -> Vector2i:
+	var stop := Time.get_ticks_msec() + budget_ms
+	var base := _shallow_best(pieces, duck, color)
+	if base >= WIN - 100:
+		return NO_TILE
+	var own: Array[Vector2i] = []
+	for piece in pieces:
+		if str(piece["color"]) == color:
+			own.append(Vector2i(int(piece["x"]), int(piece["y"])))
+	var near: Array = squares.duplicate()
+	var reach := func(square: Vector2i) -> int:
+		var best := 99
+		for at in own:
+			best = mini(best, maxi(absi(at.x - square.x), absi(at.y - square.y)))
+		return best
+	near.sort_custom(func(a, b): return reach.call(a) < reach.call(b))
+	var best_tile := NO_TILE
+	var best_score := base + TILE_MIN_GAIN - 1
+	for square in near:
+		if Time.get_ticks_msec() > stop:
+			break
+		_board.append(square)
+		var score := _shallow_best(pieces, duck, color)
+		_board.pop_back()
+		if score > best_score:
+			best_score = score
+			best_tile = square
+	return best_tile
+
+func _shallow_best(pieces: Array, duck: Vector2i, color: String) -> int:
+	_may_abort = false
+	_aborted = false
+	var best := -WIN * 2
+	for move in _moves(pieces, duck, color, false):
+		best = maxi(best, _score_move(move, duck, color, TILE_DEPTH, best, WIN * 2, 0))
+	return best
+
+func _search_root(pieces: Array, duck: Vector2i, color: String, cfg: Dictionary, budget_ms: int) -> Dictionary:
+	_aborted = false
 	var root := _moves(pieces, duck, color, false)
 	if root.is_empty():
 		return {}
@@ -62,7 +133,7 @@ func _wybierz(state: Dictionary, osobowosc: Dictionary) -> Dictionary:
 	for move in root:
 		move["color"] = color
 	var margin := float(cfg["losowosc"]) * 2.0 + 1.0
-	_deadline = Time.get_ticks_msec() + int(cfg["czas_ms"])
+	_deadline = Time.get_ticks_msec() + budget_ms
 	var scores: Array = []
 	var depth_done := 0
 	for depth in range(1, int(cfg["max_glebokosc"]) + 1):

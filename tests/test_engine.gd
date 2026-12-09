@@ -80,6 +80,24 @@ static func run() -> TestSuite:
 				illegal += 1
 	t.check("fuzz actually exercised the bot", tried >= 20)
 	t.case("never picks an illegal move, promotion or duck square", illegal, 0)
+
+	# --- tiles: laid only when they clearly pay off ---
+	# A missing square (3,1) keeps the rook off the queen; a tile there wins it.
+	var gap_board: Array[Vector2i] = []
+	for square in board:
+		if square != Vector2i(3, 1):
+			gap_board.append(square)
+	var gap := _state([["W", "c", 2, 1], ["K", "c", 1, 4], ["H", "b", 4, 1], ["K", "b", 6, 6]], gap_board, {}, "c")
+	gap["tiles"] = 2
+	gap["tile_squares"] = [Vector2i(3, 1), Vector2i(7, 7), Vector2i(1, 7)]
+	var bridge := SilnikBota.wybierz_ruch(gap, {"czas_ms": 1500, "losowosc": 0.0})
+	t.case("lays the tile that opens the way to the queen", bridge.get("tile", SilnikBota.NO_TILE), Vector2i(3, 1))
+	t.case("...and takes the queen across it", bridge.get("to"), Vector2i(4, 1))
+	gap["tile_squares"] = [Vector2i(7, 7), Vector2i(1, 7)]
+	t.check("no tile when none of the free squares helps", not SilnikBota.wybierz_ruch(gap, {"czas_ms": 1500, "losowosc": 0.0}).has("tile"))
+	gap["tiles"] = 0
+	gap["tile_squares"] = [Vector2i(3, 1)]
+	t.check("no tile when the boss has none left", not SilnikBota.wybierz_ruch(gap, {"czas_ms": 1500, "losowosc": 0.0}).has("tile"))
 	return t
 
 static func _state(raw: Array, board: Array[Vector2i], cards: Dictionary, turn: String) -> Dictionary:

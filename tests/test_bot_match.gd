@@ -134,6 +134,25 @@ func run() -> void:
 	warn.queue_free()
 	await process_frame
 
+	# A boss lays a tile from its own stock when it pays off: here the missing
+	# (3,1) is all that keeps its rook off the queen.
+	var bridge = await _new_match({"b": "", "c": ""},
+		[["K", Vector2i(6, 6)], ["H", Vector2i(4, 1)]],
+		[["K", Vector2i(1, 4)], ["W", Vector2i(2, 1)]])
+	bridge.dostepne_pola.erase(Vector2i(3, 1))
+	bridge.tiles[Vector2i(3, 1)].queue_free()
+	bridge.tiles.erase(Vector2i(3, 1))
+	bridge.bot_osobowosc = {"czas_ms": 1500, "max_glebokosc": 3}
+	bridge.czarny_tiles = 2
+	bridge.kolor_posuniecia = "c"
+	await _wait_for_turn(bridge, "b")
+	check("the boss laid the tile at (3,1)", Vector2i(3, 1) in bridge.dostepne_pola and bridge.tiles.has(Vector2i(3, 1)))
+	check("...spending one of its tiles", bridge.czarny_tiles == 1)
+	var taker = bridge.stoi_figura(Vector2i(4, 1))
+	check("...and took the queen across it", taker != null and taker.kolor == "c")
+	bridge.queue_free()
+	await process_frame
+
 	# A boss fight skips the coin toss and every boss opens with its own move.
 	for boss_index in range(5):
 		var fight = load("res://scenes/main.tscn").instantiate()
@@ -150,6 +169,7 @@ func run() -> void:
 		if not fight.game_finished:
 			check(name + ": no coin, the boss moves first", fight.coin_window == null and fight.input_enabled and fight.kolor_posuniecia == "c")
 			check(name + ": only Kat spares the first reply", fight._kat_grace == (str(boss["card"]) == "boss_kat"))
+			check(name + ": gets its own stock of tiles", fight.czarny_tiles == int(boss["tiles"]))
 			for i in range(600):
 				await process_frame
 				if fight.kolor_posuniecia == "b" or fight.game_finished:
