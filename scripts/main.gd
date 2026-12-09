@@ -131,6 +131,9 @@ var move_was_warned := false
 var king_warning: ColorRect
 # The boss's own track (BOSSES[...]["music"]); empty plays the match playlist.
 var boss_music := ""
+# boss_kat: true until the player's first move has landed - Kat opens the
+# fight and that first reply doesn't trigger the execution.
+var _kat_grace := false
 var _king_warning_tween: Tween
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -502,9 +505,13 @@ func _begin_boss_fight(boss: Dictionary, loadout_index: int) -> void:
 		return # a king stood on a doomed square - the fight is over before it starts
 	_refresh_player_colors()
 	_refresh_match_tint()
-	# No coin toss against a boss: the player always moves first.
+	# No coin toss against a boss: the player moves first - except against
+	# Kat, which opens itself and spares the player's first reply.
 	input_enabled = false
 	kolor_posuniecia = "b"
+	if str(boss["card"]) == "boss_kat":
+		kolor_posuniecia = "c"
+		_kat_grace = true
 	coin_finished = true
 	_try_finish_coin()
 
@@ -638,6 +645,7 @@ func _drive_bot() -> void:
 			"cards": active_cards.duplicate(true),
 			"duck": duck_position,
 			"turn": kolor_posuniecia,
+			"kat_grace": _kat_grace,
 		}
 		_bot_thread = Thread.new()
 		_bot_thread.start(SilnikBota.wybierz_ruch.bind(state, bot_osobowosc))
@@ -972,8 +980,12 @@ func _continue_after_move(mover: String) -> void:
 		stan = Stany.IDLE
 		return
 	var winner := GameRules.king_capture_winner(_rules_pieces(), active_cards)
+	# boss_kat: the player's first reply is spared the execution rule.
+	var executioner_armed := not (_kat_grace and mover != bot_color)
+	if mover != bot_color:
+		_kat_grace = false
 	if winner.is_empty():
-		winner = CardHooks.win_condition_winner(active_cards, _rules_pieces(), dostepne_pola, mover)
+		winner = CardHooks.win_condition_winner(active_cards, _rules_pieces(), dostepne_pola, mover, executioner_armed)
 	if not winner.is_empty():
 		koniec_gry(winner)
 		return

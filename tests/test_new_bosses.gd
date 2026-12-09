@@ -28,6 +28,19 @@ static func run() -> TestSuite:
 	t.check("a boxed-in Kat doesn't pass - it's a real stalemate", not CardHooks.passes_when_stuck(kat_cards, "c"))
 	t.case("stalemating Kat is a draw", CardHooks.stalemate_winner(kat_cards, "c"), "")
 	t.case("a stalemated player still loses to boss_kat", CardHooks.stalemate_winner(kat_cards, "b"), "c")
+	# Kat moves first; the player's first reply is spared the execution.
+	t.case("first turn: unattacked Kat doesn't execute yet", CardHooks.win_condition_winner(kat_cards, unguarded, board, "b", false), "")
+	t.case("first turn: a bare king still loses", CardHooks.win_condition_winner(kat_cards, _pieces([["K", "b", 1, 6], ["S", "c", 4, 4]]), board, "b", false), "c")
+	t.case("first turn: killing Kat still wins", CardHooks.win_condition_winner(kat_cards, kat_dead, board, "b", false), "b")
+	# The bot knows about the grace too: from a spot where the player can't
+	# reach Kat in one move, it sees the execution one reply later than without it.
+	var kat_open := {"pieces": _pieces([["K", "b", 1, 6], ["P", "b", 1, 5], ["S", "c", 6, 1]]), "board": board, "cards": kat_cards, "turn": "c"}
+	var bot_cfg := {"czas_ms": 4000, "max_glebokosc": 4, "losowosc": 0.0}
+	var without_grace: Dictionary = SilnikBota.wybierz_ruch(kat_open, bot_cfg)
+	kat_open["kat_grace"] = true
+	var with_grace: Dictionary = SilnikBota.wybierz_ruch(kat_open, bot_cfg)
+	t.case("bot without the grace: execution right after the player's first reply", int(without_grace.get("score", 0)), SilnikBota.WIN - 1)
+	t.check("bot with the grace: no execution on the player's first reply", int(with_grace.get("score", 0)) < SilnikBota.WIN - 1)
 
 	# --- boss_goniec_kolorow: coin flip picks a home colour and nukes the rest ---
 	var heads := GameRules.color_bishop_setup([], board, "orzeł")

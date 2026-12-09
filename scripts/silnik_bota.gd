@@ -33,6 +33,9 @@ var _may_abort := false
 var _root_eval := 0
 var _nodes := 0
 var _rng := RandomNumberGenerator.new()
+# boss_kat: the ply of the player's spared first reply (-1 = none).
+# Kat opens the fight, so that reply is the ply right after the root.
+var _kat_grace_ply := -1
 
 ## Zwraca {"from", "to", "promote", "duck", "score", "depth", "nodes"}
 ## albo {} gdy strona na ruchu nie ma legalnego ruchu.
@@ -44,6 +47,7 @@ func _wybierz(state: Dictionary, osobowosc: Dictionary) -> Dictionary:
 	cfg.merge(osobowosc, true)
 	_board.assign(state["board"])
 	_cards = state["cards"]
+	_kat_grace_ply = 1 if bool(state.get("kat_grace", false)) else -1
 	for square in _board:
 		_center += Vector2(square)
 	_center /= maxf(1.0, _board.size())
@@ -91,7 +95,7 @@ func _wybierz(state: Dictionary, osobowosc: Dictionary) -> Dictionary:
 			break
 	var chosen := _pick_with_noise(root, scores, float(cfg["losowosc"]))
 	var move: Dictionary = root[chosen]
-	var after := _after_move(move["result"], duck, color, true)
+	var after := _after_move(move["result"], duck, color, true, 0)
 	return {
 		"from": move["from"],
 		"to": move["to"],
@@ -121,7 +125,7 @@ func _pick_with_noise(root: Array, scores: Array, noise: float) -> int:
 
 # Score of `move` (made by `color`) from `color`'s point of view.
 func _score_move(move: Dictionary, duck: Vector2i, color: String, depth: int, alpha: int, beta: int, ply: int) -> int:
-	var after := _after_move(move["result"], duck, color, false)
+	var after := _after_move(move["result"], duck, color, false, ply)
 	if after.has("terminal"):
 		return _terminal_score(int(after["terminal"]), ply)
 	return -_search(move["result"], after["duck"], GameRules.other_color(color), depth - 1, -beta, -alpha, ply + 1)
@@ -169,7 +173,7 @@ func _quiesce(pieces: Array, duck: Vector2i, color: String, alpha: int, beta: in
 		return stand_pat
 	alpha = maxi(alpha, stand_pat)
 	for move in _moves(pieces, duck, color, true):
-		var after := _after_move(move["result"], duck, color, false)
+		var after := _after_move(move["result"], duck, color, false, ply)
 		var score: int
 		if after.has("terminal"):
 			score = _terminal_score(int(after["terminal"]), ply)
@@ -191,10 +195,10 @@ func _no_moves_score(pieces: Array, duck: Vector2i, color: String, ply: int) -> 
 # What main.gd does once a move has landed: card win conditions, the duck,
 # and the bare-kings draw. Mate and stalemate show up as "no moves" at the
 # next node instead.
-func _after_move(pieces: Array, duck: Vector2i, mover: String, careful_duck: bool) -> Dictionary:
+func _after_move(pieces: Array, duck: Vector2i, mover: String, careful_duck: bool, ply: int) -> Dictionary:
 	var winner := GameRules.king_capture_winner(pieces, _cards)
 	if winner.is_empty():
-		winner = CardHooks.win_condition_winner(_cards, pieces, _board, mover)
+		winner = CardHooks.win_condition_winner(_cards, pieces, _board, mover, ply != _kat_grace_ply)
 	if not winner.is_empty():
 		return {"terminal": 1 if winner == mover else -1, "duck": duck}
 	if CardHooks.needs_extra_step_after_move(_cards):
