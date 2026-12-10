@@ -163,7 +163,7 @@ func run() -> void:
 				child.queue_free()
 		fight.kolor_posuniecia = "b"
 		var boss: Dictionary = fight.BOSSES[boss_index]
-		fight._begin_boss_fight(boss, 0)
+		fight._begin_boss_fight(boss_index, 0)
 		var name := str(boss["name"])
 		# Goniec Kolorów's own setup can wipe a king and end it on the spot.
 		if not fight.game_finished:

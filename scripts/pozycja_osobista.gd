@@ -37,6 +37,10 @@ var local_sandbox := false
 # Local -> Boss fight (test option): main.gd opens the boss picker instead of
 # the two-player loadout picker. Consumed by main.gd like local_sandbox.
 var local_boss := false
+# "Spróbuj ponownie" after a boss fight: {"boss": index, "loadout": index}.
+# main.gd skips the picker and starts that same fight straight away. Consumed
+# like local_boss; empty means no retry pending.
+var boss_retry := {}
 
 func set_skip_intro(value: bool) -> void:
 	skip_intro = value

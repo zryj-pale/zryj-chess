@@ -133,6 +133,9 @@ var move_was_warned := false
 var king_warning: ColorRect
 # The boss's own track (BOSSES[...]["music"]); empty plays the match playlist.
 var boss_music := ""
+# The fight being played, so the result bar can offer the same one again;
+# empty outside boss fights.
+var boss_fight_setup := {}
 # boss_kat: true until the player's first move has landed - Kat opens the
 # fight and that first reply doesn't trigger the execution.
 var _kat_grace := false
@@ -180,6 +183,8 @@ func _ready() -> void:
 	PozycjaOsobista.local_sandbox = false
 	var boss_fight: bool = PozycjaOsobista.local_boss and not NetworkManager.is_online
 	PozycjaOsobista.local_boss = false
+	var boss_retry: Dictionary = PozycjaOsobista.boss_retry
+	PozycjaOsobista.boss_retry = {}
 	add_to_group("game_main")
 	_add_menu_background()
 	_init_tile_materials()
@@ -220,6 +225,9 @@ func _ready() -> void:
 		sandbox_ui = preload("res://scripts/sandbox_panel.gd").new()
 		sandbox_ui.game = self
 		add_child(sandbox_ui)
+	elif not boss_retry.is_empty() and not NetworkManager.is_online:
+		white_loadout_choice = int(boss_retry["loadout"])
+		_begin_boss_fight(int(boss_retry["boss"]), white_loadout_choice)
 	elif boss_fight:
 		_show_boss_picker()
 	else:
@@ -482,13 +490,15 @@ func _show_boss_picker() -> void:
 	start_button.text = "Walcz"
 	start_button.pressed.connect(func():
 		picker.queue_free()
-		_begin_boss_fight(BOSSES[boss_choice[0]], white_loadout_choice)
+		_begin_boss_fight(boss_choice[0], white_loadout_choice)
 	)
 	vbox.add_child(start_button)
 	add_child(picker)
 	_center_screen_control(picker, Vector2(420, 260))
 
-func _begin_boss_fight(boss: Dictionary, loadout_index: int) -> void:
+func _begin_boss_fight(boss_index: int, loadout_index: int) -> void:
+	var boss: Dictionary = BOSSES[boss_index]
+	boss_fight_setup = {"boss": boss_index, "loadout": loadout_index}
 	var loadout: Dictionary = PozycjaOsobista.loadouts[loadout_index]
 	bot_color = "c"
 	boss_music = str(boss.get("music", ""))
@@ -1549,6 +1559,14 @@ func _show_result(message: String, big_text: String) -> void:
 		big_label.add_theme_font_size_override("font_size", 36)
 		big_label.modulate = Color(0.3, 1.0, 0.3) if big_text.begins_with("W") else Color(1.0, 0.3, 0.3)
 		row.add_child(big_label)
+	if not boss_fight_setup.is_empty():
+		var retry_button := Button.new()
+		retry_button.text = "Spróbuj ponownie"
+		retry_button.pressed.connect(func():
+			PozycjaOsobista.boss_retry = boss_fight_setup.duplicate()
+			get_tree().reload_current_scene()
+		)
+		row.add_child(retry_button)
 	var back_button := Button.new()
 	back_button.text = "Powrót do menu"
 	back_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/menu glowne.tscn"))

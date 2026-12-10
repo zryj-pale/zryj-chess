@@ -80,7 +80,7 @@ func run() -> void:
 		for child in fight.get_children():
 			if child is PanelContainer and child != fight.promotion_picker:
 				child.queue_free()
-		fight._begin_boss_fight(fight.BOSSES[boss_index], 0)
+		fight._begin_boss_fight(boss_index, 0)
 		await _settle()
 		var expected: String = ["beat3", "termofor"][boss_index]
 		check("%s plays %s (%s)" % [fight.BOSSES[boss_index]["name"], expected, muzyka.aktualny()], muzyka.aktualny() == expected)
