@@ -41,8 +41,10 @@ const BOSSES := [
 		"army": [["M", Vector2i(2, 1)], ["M", Vector2i(3, 1)], ["M", Vector2i(4, 1)], ["M", Vector2i(5, 1)]],
 		"description": "Cztery wieże złączone w jeden mur. Suną razem jak wieża i miażdżą wszystko, na czym staną. Zbij wszystkie 4 części - przegrywasz, gdy zostanie ci sam król albo gdy nie masz ruchu."},
 	{"name": "Kat", "card": "boss_kat", "music": "termofor", "tiles": 3,
-		"army": [["S", Vector2i(3, 1)], ["P", Vector2i(2, 2)], ["P", Vector2i(3, 2)], ["P", Vector2i(4, 2)], ["P", Vector2i(5, 2)]],
-		"description": "Skoczek za rzędem czterech zwykłych pionów. Zaczyna pierwszy. Od twojej drugiej tury na koniec każdej z nich któraś twoja figura musi atakować skoczka, inaczej ścina twojego króla. Zbij skoczka - przegrywasz też, gdy zostanie ci sam król."},
+		# Six pawns zigzagging between rows 2 and 3.
+		"army": [["S", Vector2i(3, 1)], ["P", Vector2i(1, 2)], ["P", Vector2i(2, 3)], ["P", Vector2i(3, 2)],
+			["P", Vector2i(4, 3)], ["P", Vector2i(5, 2)], ["P", Vector2i(6, 3)]],
+		"description": "Skoczek za zygzakiem sześciu zwykłych pionów. Zaczyna pierwszy. Od twojej drugiej tury na koniec każdej z nich któraś twoja figura musi atakować skoczka, inaczej ścina twojego króla. Zbij skoczka - przegrywasz też, gdy zostanie ci sam król."},
 	# One bishop on each square colour: (3,1) is light, (4,1) dark.
 	{"name": "Goniec Kolorów", "card": "boss_goniec_kolorow", "music": "termofor", "tiles": 4,
 		"army": [["G", Vector2i(3, 1)], ["G", Vector2i(4, 1)]],
@@ -556,6 +558,9 @@ func _open_setup_over_result(result_layer: CanvasLayer) -> void:
 	var backdrop := ColorRect.new()
 	backdrop.color = Color(0.3, 0.3, 0.3)
 	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# The editor reads its clicks in _unhandled_input - a backdrop that
+	# swallowed them would let pieces be picked up but never put down.
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(backdrop)
 	var editor = preload("res://scenes/ustawianie.tscn").instantiate()
 	editor.nad_meczem = true
@@ -937,8 +942,11 @@ func _apply_move(figura, cel: Vector2i) -> void:
 	if rook_figure:
 		_przesun(rook_figure, castle["rook_to"])
 	var mover := kolor_posuniecia
-	if moze_promowac(figura):
-		_begin_promotion(figura, mover)
+	# boss_horda: a conversion leaves the attacker where it was - the piece
+	# that may have reached the last row is the new pawn on the target square.
+	var landed = stoi_figura(cel) if is_convert else figura
+	if landed and moze_promowac(landed):
+		_begin_promotion(landed, mover)
 		return
 	_continue_after_move(mover)
 
