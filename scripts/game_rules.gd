@@ -78,7 +78,7 @@ static func is_square_attacked(pieces: Array, board: Array[Vector2i], square: Ve
 # or offset that could reach `target` instead of generating every move. The
 # bot asks this for nearly every node it searches.
 static func _attacks_square(pieces: Array, board: Array[Vector2i], piece: Dictionary, target: Vector2i, cards: Dictionary, duck: Vector2i) -> bool:
-	if CardHooks.is_piece_neutralized(cards, piece) or CardHooks.piece_gives_no_check(cards, piece):
+	if CardHooks.is_piece_neutralized(cards, piece) or CardHooks.is_piece_frozen(cards, piece) or CardHooks.piece_gives_no_check(cards, piece):
 		return false
 	if not target in board or CardHooks.is_square_blocked(cards, target, duck):
 		return false
@@ -230,7 +230,7 @@ static func pseudo_moves(pieces: Array, board: Array[Vector2i], index: int, card
 	var piece: Dictionary = pieces[index]
 	var start := _position(piece)
 	var color := str(piece["color"])
-	if CardHooks.is_piece_neutralized(cards, piece):
+	if CardHooks.is_piece_neutralized(cards, piece) or CardHooks.is_piece_frozen(cards, piece):
 		return result
 	match str(piece["type"]):
 		"S":
@@ -271,12 +271,12 @@ static func pseudo_moves(pieces: Array, board: Array[Vector2i], index: int, card
 			for dx in [-1, 1]:
 				var capture := start + Vector2i(dx, direction)
 				var target_index := piece_index_at(pieces, capture)
-				if capture in board and target_index != -1 and str(pieces[target_index]["color"]) != color and not CardHooks.is_piece_neutralized(cards, pieces[target_index]):
+				if capture in board and target_index != -1 and str(pieces[target_index]["color"]) != color and not CardHooks.is_piece_neutralized(cards, pieces[target_index]) and not CardHooks.is_square_blocked(cards, capture, duck):
 					result.append(capture)
 	return result
 
 static func attack_squares(pieces: Array, board: Array[Vector2i], piece: Dictionary, cards: Dictionary = {}, duck: Vector2i = Vector2i(-99, -99)) -> Array[Vector2i]:
-	if CardHooks.is_piece_neutralized(cards, piece) or CardHooks.piece_gives_no_check(cards, piece):
+	if CardHooks.is_piece_neutralized(cards, piece) or CardHooks.is_piece_frozen(cards, piece) or CardHooks.piece_gives_no_check(cards, piece):
 		return []
 	if str(piece["type"]) == WALL:
 		var crushed: Array[Vector2i] = []
@@ -334,38 +334,6 @@ static func initial_board() -> Array[Vector2i]:
 		for y in range(1, 7):
 			board.append(Vector2i(x, y))
 	return board
-
-# Boss "Goniec Kolorów": at the start of the fight its own coin flip decides
-# which square colour it stands on, and wipes every square of the OTHER
-# colour off the board - whatever was standing on them included. Pure
-# square-bookkeeping only; the caller (main.gd) is the one that actually
-# removes any piece caught on a doomed square and plays the visuals.
-# bishop_at is the first free square of the surviving colour, scanning from
-# the boss's own far edge (low y) so it never lands in the player's half and
-# never picks a square some already-placed piece is standing on - otherwise
-# it could land on an occupied square and simply fail to appear at all.
-# Vector2i(-99, -99) if every square of that colour is already taken.
-static func color_bishop_setup(pieces: Array, board: Array[Vector2i], coin_result: String) -> Dictionary:
-	var light_home := coin_result != "reszka"
-	var doomed_parity := 1 if light_home else 0
-	var survive_parity := 1 - doomed_parity
-	var occupied := {}
-	for piece in pieces:
-		occupied[_position(piece)] = true
-	var bishop_at := Vector2i(-99, -99)
-	for y in range(1, 7):
-		for x in range(1, 7):
-			var square := Vector2i(x, y)
-			if (square.x + square.y) % 2 == survive_parity and square in board and not occupied.has(square):
-				bishop_at = square
-				break
-		if bishop_at != Vector2i(-99, -99):
-			break
-	var destroy: Array[Vector2i] = []
-	for square in board:
-		if (square.x + square.y) % 2 == doomed_parity:
-			destroy.append(square)
-	return {"bishop_at": bishop_at, "destroy": destroy}
 
 static func edge_row(board: Array[Vector2i], color: String) -> int:
 	var target_y := board[0].y

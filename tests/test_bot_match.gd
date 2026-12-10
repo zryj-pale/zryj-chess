@@ -165,7 +165,8 @@ func run() -> void:
 		var boss: Dictionary = fight.BOSSES[boss_index]
 		fight._begin_boss_fight(boss_index, 0)
 		var name := str(boss["name"])
-		# Goniec Kolorów's own setup can wipe a king and end it on the spot.
+		if str(boss["card"]) == "boss_goniec_kolorow":
+			check(name + ": the first coin has frozen one colour", fight.active_cards.has(CardHooks.FROZEN_KEY) and fight.frozen_overlays.size() > 0)
 		if not fight.game_finished:
 			check(name + ": no coin, the boss moves first", fight.coin_window == null and fight.input_enabled and fight.kolor_posuniecia == "c")
 			check(name + ": only Kat spares the first reply", fight._kat_grace == (str(boss["card"]) == "boss_kat"))

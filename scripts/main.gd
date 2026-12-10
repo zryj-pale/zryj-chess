@@ -41,16 +41,18 @@ const BOSSES := [
 		"army": [["M", Vector2i(2, 1)], ["M", Vector2i(3, 1)], ["M", Vector2i(4, 1)], ["M", Vector2i(5, 1)]],
 		"description": "Cztery wieże złączone w jeden mur. Suną razem jak wieża i miażdżą wszystko, na czym staną. Zbij wszystkie 4 części - przegrywasz, gdy zostanie ci sam król albo gdy nie masz ruchu."},
 	{"name": "Kat", "card": "boss_kat", "music": "termofor", "tiles": 3,
-		# An extra row behind the boss's last line, middle four squares only.
-		"extra_tiles": [Vector2i(2, 0), Vector2i(3, 0), Vector2i(4, 0), Vector2i(5, 0)],
-		"army": [["S", Vector2i(3, 0)], ["P", Vector2i(2, 2)], ["P", Vector2i(5, 2)]],
-		"description": "Skoczek osłonięty dwoma niezniszczalnymi pionami, bez armii. Zaczyna pierwszy. Od twojej drugiej tury na koniec każdej z nich któraś twoja figura musi atakować Kata, inaczej ścina twojego króla. Zbij go - przegrywasz też, gdy zostanie ci sam król."},
+		"army": [["S", Vector2i(3, 1)], ["P", Vector2i(2, 2)], ["P", Vector2i(3, 2)], ["P", Vector2i(4, 2)], ["P", Vector2i(5, 2)]],
+		"description": "Skoczek za rzędem czterech zwykłych pionów. Zaczyna pierwszy. Od twojej drugiej tury na koniec każdej z nich któraś twoja figura musi atakować skoczka, inaczej ścina twojego króla. Zbij skoczka - przegrywasz też, gdy zostanie ci sam król."},
+	# One bishop on each square colour: (3,1) is light, (4,1) dark.
 	{"name": "Goniec Kolorów", "card": "boss_goniec_kolorow", "music": "termofor", "tiles": 4,
-		"army": [],
-		"description": "Sam goniec, bez armii. Rzuca monetą i od razu niszczy wszystkie pola przeciwnego koloru - razem z figurami, które na nich stały. Przegrywasz, gdy zostanie ci sam król."},
+		"army": [["G", Vector2i(3, 1)], ["G", Vector2i(4, 1)]],
+		"description": "Dwa gońce - jeden na białych, drugi na czarnych polach. Przed każdym ruchem moneta zamraża wszystkie białe albo wszystkie czarne pola: nie można na nie wejść, zejść z nich ani przez nie przejść. Zbij oba gońce - przegrywasz, gdy zostanie ci sam król."},
+	# Two staggered lines: every front pawn is guarded by one behind it, the
+	# king tucked in at the back.
 	{"name": "Horda", "card": "boss_horda", "music": "termofor", "tiles": 2,
-		"army": [["P", Vector2i(1, 2)], ["P", Vector2i(2, 2)], ["P", Vector2i(3, 2)], ["P", Vector2i(4, 2)], ["P", Vector2i(5, 2)], ["P", Vector2i(6, 2)]],
-		"description": "Sześć pionów bez króla. Ich bicie nie usuwa twoich figur - zamienia je w kolejne piony hordy. Przegrywasz, gdy zostanie ci sam król."},
+		"army": [["P", Vector2i(1, 2)], ["P", Vector2i(3, 2)], ["P", Vector2i(4, 2)], ["P", Vector2i(6, 2)],
+			["P", Vector2i(2, 1)], ["P", Vector2i(5, 1)], ["K", Vector2i(4, 1)]],
+		"description": "Król i sześć pionów w dwóch liniach - tylne osłaniają przednie. Ich bicie nie usuwa twoich figur - zamienia je w kolejne piony hordy. Zbij króla hordy - przegrywasz, gdy zostanie ci sam król."},
 ]
 const PROMOTION_CHOICES := ["H", "W", "G", "S"]
 const PROMOTION_LABELS := {"H": "Hetman", "W": "Wieża", "G": "Goniec", "S": "Skoczek"}
@@ -62,6 +64,11 @@ const CAPTURE_HINT_COLOR := Color(1.0, 0.25, 0.2, 0.66)
 const PLACE_HINT_COLOR := Color(1.0, 0.82, 0.2, 0.6)
 const HINT_Y := 0.02 # a hair above the tile plane, so the quad wins the depth test
 const HINT_SIZE := 0.88 # slightly inset, so neighbouring hints stay visually separate
+# boss_goniec_kolorow: the icy sheet over a frozen square. It sits just under
+# the move hints so those still read on top of it.
+const FROZEN_COLOR := Color(0.55, 0.85, 1.0, 0.5)
+const FROZEN_Y := 0.012
+const FROZEN_SIZE := 0.96
 const HINT_KEY_STALE := "!stale" # sentinel _hint_signature() can never return
 # Seconds the final position shows on its own before the result bar appears
 # (counted from the end of the last slide).
@@ -139,6 +146,8 @@ var boss_fight_setup := {}
 # boss_kat: true until the player's first move has landed - Kat opens the
 # fight and that first reply doesn't trigger the execution.
 var _kat_grace := false
+var frozen_material: StandardMaterial3D
+var frozen_overlays: Array[MeshInstance3D] = []
 var _king_warning_tween: Tween
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -272,6 +281,7 @@ func _init_tile_materials() -> void:
 	move_hint_material = _hint_material(MOVE_HINT_COLOR)
 	capture_hint_material = _hint_material(CAPTURE_HINT_COLOR)
 	place_hint_material = _hint_material(PLACE_HINT_COLOR)
+	frozen_material = _hint_material(FROZEN_COLOR)
 
 func _hint_material(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -516,8 +526,6 @@ func _begin_boss_fight(boss_index: int, loadout_index: int) -> void:
 			dodaj_pole(pole)
 		for piece in boss["army"]:
 			dodaj(str(piece[0]), "c", piece[1])
-	if str(boss["card"]) == "boss_goniec_kolorow" and _setup_boss_color_bishop():
-		return # a king stood on a doomed square - the fight is over before it starts
 	_refresh_player_colors()
 	_refresh_match_tint()
 	# No coin toss against a boss: the boss always opens. Kat spares the
@@ -526,37 +534,12 @@ func _begin_boss_fight(boss_index: int, loadout_index: int) -> void:
 	input_enabled = false
 	kolor_posuniecia = "c"
 	_kat_grace = str(boss["card"]) == "boss_kat"
+	_flip_freeze()
 	# Each boss has its own stock of tiles to add (SilnikBota spends them only
 	# when a tile clearly helps).
 	czarny_tiles = int(boss.get("tiles", czarny_tiles))
 	coin_finished = true
 	_try_finish_coin()
-
-# Boss "Goniec Kolorów": its own coin flip, independent of the match's
-# turn-order coin (a boss fight skips that one entirely). Whatever already
-# stood on a doomed square - the player's own pieces included - goes with it,
-# which can occasionally take a king out before the fight even starts.
-# Returns true if that already decided the match.
-func _setup_boss_color_bishop() -> bool:
-	var coin_result := "reszka" if randi() % 2 == 0 else "orzeł"
-	var setup := GameRules.color_bishop_setup(_rules_pieces(), dostepne_pola, coin_result)
-	dodaj("G", "c", setup["bishop_at"])
-	for pole in setup["destroy"]:
-		var ofiara = stoi_figura(pole)
-		if ofiara:
-			zbicie(ofiara)
-		dostepne_pola.erase(pole)
-		if tiles.has(pole):
-			tiles[pole].play_collapse()
-	var winner := GameRules.king_capture_winner(_rules_pieces(), active_cards)
-	if winner.is_empty():
-		winner = CardHooks.win_condition_winner(active_cards, _rules_pieces(), dostepne_pola, "c")
-	if winner.is_empty():
-		return false
-	_refresh_player_colors()
-	_refresh_match_tint()
-	koniec_gry(winner)
-	return true
 
 # Starts once the board is open for play: a boss's own track, otherwise the
 # shuffled match playlist (the coin toss plays its own music until then).
@@ -1043,15 +1026,21 @@ func _finish_after_move(mover: String) -> void:
 		if not CardHooks.passes_when_stuck(active_cards, kolor_posuniecia):
 			koniec_gry(CardHooks.stalemate_winner(active_cards, kolor_posuniecia))
 			return
-		# A boxed-in boss just waits; the turn goes straight back.
-		koniec_tury()
-		if not GameRules.has_legal_move(_rules_pieces(), dostepne_pola, kolor_posuniecia, active_cards, duck_position):
-			koniec_gry(CardHooks.stalemate_winner(active_cards, kolor_posuniecia))
+		# A boxed-in boss just waits; the turn goes straight back. Against
+		# Goniec Kolorów it's the freeze that boxes a side in, and every pass
+		# brings a fresh coin, so it takes a few in a row to call it stuck.
+		var tries := 6 if CardRegistry.any_has(active_cards, "boss_goniec_kolorow") else 1
+		for i in tries:
+			koniec_tury()
+			if GameRules.has_legal_move(_rules_pieces(), dostepne_pola, kolor_posuniecia, active_cards, duck_position):
+				return
+		koniec_gry(CardHooks.stalemate_winner(active_cards, kolor_posuniecia))
 
 func _apply_tile(pole: Vector2i) -> void:
 	if sandbox:
 		holes.erase(pole)
 	dodaj_pole(pole, true)
+	_refresh_frozen_overlay()
 	if sandbox:
 		return
 	if kolor_posuniecia == "b":
@@ -1199,7 +1188,7 @@ func dodaj(typ: String, kolor: String, pole: Vector2i) -> void:
 	figura.typ = typ
 	figura.kolor = kolor
 	figura.blueprint = kolor == bot_color
-	figura.niezniszczalny = typ == "P" and (CardRegistry.any_has(active_cards, "indestructible_pawns") or CardRegistry.has(active_cards, kolor, "boss_kat"))
+	figura.niezniszczalny = typ == "P" and CardRegistry.any_has(active_cards, "indestructible_pawns")
 	figura.zombie = typ == "P" and CardRegistry.has(active_cards, kolor, "boss_horda")
 	board_root.add_child(figura)
 	figury.append(figura)
@@ -1494,6 +1483,36 @@ func _apply_duck(pole: Vector2i) -> void:
 func koniec_tury() -> void:
 	kolor_posuniecia = GameRules.other_color(kolor_posuniecia)
 	_warned_move = []
+	_flip_freeze()
+
+# boss_goniec_kolorow: before every move a coin freezes all light or all dark
+# squares for that move (see CardHooks.is_square_frozen()).
+func _flip_freeze() -> void:
+	if not CardRegistry.any_has(active_cards, "boss_goniec_kolorow"):
+		return
+	active_cards[CardHooks.FROZEN_KEY] = randi() % 2
+	_refresh_frozen_overlay()
+
+func _refresh_frozen_overlay() -> void:
+	for overlay in frozen_overlays:
+		if is_instance_valid(overlay):
+			overlay.queue_free()
+	frozen_overlays.clear()
+	if not active_cards.has(CardHooks.FROZEN_KEY):
+		return
+	for pole in dostepne_pola:
+		var tile = tiles.get(pole)
+		if tile == null or not CardHooks.is_square_frozen(active_cards, pole):
+			continue
+		var mesh_instance := MeshInstance3D.new()
+		var mesh := PlaneMesh.new()
+		mesh.size = Vector2(FROZEN_SIZE, FROZEN_SIZE) * TILE_SIZE_3D
+		mesh_instance.mesh = mesh
+		mesh_instance.material_override = frozen_material
+		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mesh_instance.position = Vector3(0.0, FROZEN_Y, 0.0)
+		tile.add_child(mesh_instance)
+		frozen_overlays.append(mesh_instance)
 
 func moze_promowac(figura) -> bool:
 	if figura.typ != "P" or dostepne_pola.is_empty():

@@ -36,6 +36,10 @@ const DOMYSLNA_OSOBOWOSC := {"czas_ms": 1200, "max_glebokosc": 5, "losowosc": 12
 
 var _board: Array[Vector2i] = []
 var _cards: Dictionary = {}
+# boss_goniec_kolorow: the cards as they stand for the move being chosen,
+# frozen squares included. A fresh coin decides every later move, so the
+# search below the root plays as if nothing were frozen (_cards).
+var _root_cards: Dictionary = {}
 var _center := Vector2.ZERO
 var _deadline := 0
 var _aborted := false
@@ -57,7 +61,9 @@ func _wybierz(state: Dictionary, osobowosc: Dictionary) -> Dictionary:
 	var cfg := DOMYSLNA_OSOBOWOSC.duplicate()
 	cfg.merge(osobowosc, true)
 	_board.assign(state["board"])
-	_cards = state["cards"]
+	_root_cards = state["cards"]
+	_cards = _root_cards.duplicate()
+	_cards.erase(CardHooks.FROZEN_KEY)
 	_kat_grace_ply = 1 if bool(state.get("kat_grace", false)) else -1
 	for square in _board:
 		_center += Vector2(square)
@@ -66,7 +72,7 @@ func _wybierz(state: Dictionary, osobowosc: Dictionary) -> Dictionary:
 	var pieces: Array = state["pieces"]
 	var duck: Vector2i = state.get("duck", NO_DUCK)
 	var color := str(state["turn"])
-	if _moves(pieces, duck, color, false).is_empty():
+	if _root_moves(pieces, duck, color).is_empty():
 		return {}
 	var budget := int(cfg["czas_ms"])
 	var tile := NO_TILE
@@ -120,13 +126,21 @@ func _shallow_best(pieces: Array, duck: Vector2i, color: String) -> int:
 	_may_abort = false
 	_aborted = false
 	var best := -WIN * 2
-	for move in _moves(pieces, duck, color, false):
+	for move in _root_moves(pieces, duck, color):
 		best = maxi(best, _score_move(move, duck, color, TILE_DEPTH, best, WIN * 2, 0))
 	return best
 
+# The moves open right now, under the current freeze (if any).
+func _root_moves(pieces: Array, duck: Vector2i, color: String) -> Array:
+	var deeper := _cards
+	_cards = _root_cards
+	var moves := _moves(pieces, duck, color, false)
+	_cards = deeper
+	return moves
+
 func _search_root(pieces: Array, duck: Vector2i, color: String, cfg: Dictionary, budget_ms: int) -> Dictionary:
 	_aborted = false
-	var root := _moves(pieces, duck, color, false)
+	var root := _root_moves(pieces, duck, color)
 	if root.is_empty():
 		return {}
 	_root_eval = _evaluate(pieces, color)

@@ -1,12 +1,11 @@
 class_name TestNewBosses
 extends RefCounted
 
-# Three lean bosses, none with a king or any army besides the pieces they
-# start with: boss_kat (a lone knight that executes the player if they end
-# their own turn out of check), boss_goniec_kolorow (a lone bishop that wipes
-# half the board's squares - and whatever stood on them - at setup) and
-# boss_horda (six pawns whose captures convert the victim into one of their
-# own instead of removing it).
+# Three lean bosses: boss_kat (a knight behind a row of ordinary pawns that
+# executes the player if they end their own turn without attacking it),
+# boss_goniec_kolorow (two bishops; before every move a coin freezes all
+# light or all dark squares) and boss_horda (a king and six pawns whose
+# captures convert the victim into one of their own instead of removing it).
 
 static func run() -> TestSuite:
 	var t := TestSuite.new("new bosses")
@@ -28,20 +27,16 @@ static func run() -> TestSuite:
 	t.check("a boxed-in Kat doesn't pass - it's a real stalemate", not CardHooks.passes_when_stuck(kat_cards, "c"))
 	t.case("stalemating Kat is a draw", CardHooks.stalemate_winner(kat_cards, "c"), "")
 	t.case("a stalemated player still loses to boss_kat", CardHooks.stalemate_winner(kat_cards, "b"), "c")
-	# Kat's two indestructible pawns: a shield, not part of the executioner.
-	t.check("Kat's pawns are indestructible", CardHooks.is_piece_neutralized(kat_cards, {"type": "P", "color": "c"}))
-	t.check("...the player's own pawns are not", not CardHooks.is_piece_neutralized(kat_cards, {"type": "P", "color": "b"}))
+	# Kat's pawns are ordinary pawns now: capturable, and only the knight counts.
+	t.check("Kat's pawns are ordinary", not CardHooks.is_piece_neutralized(kat_cards, {"type": "P", "color": "c"}))
 	var shielded := _pieces([["K", "b", 1, 6], ["W", "b", 4, 6], ["S", "c", 3, 1], ["P", "c", 4, 2], ["P", "c", 2, 2]])
 	var rook_index := GameRules.piece_index_at(shielded, Vector2i(4, 6))
-	t.check("a rook can't take Kat's pawn", not Vector2i(4, 2) in GameRules.legal_moves(shielded, board, rook_index, kat_cards))
-	t.check("...and the pawn stops the rook's line", not Vector2i(4, 1) in GameRules.legal_moves(shielded, board, rook_index, kat_cards))
+	t.check("a rook can take Kat's pawn", Vector2i(4, 2) in GameRules.legal_moves(shielded, board, rook_index, kat_cards))
 	t.case("attacking only a pawn doesn't count: Kat executes", CardHooks.win_condition_winner(kat_cards, shielded, board, "b"), "c")
 	var kat_gone := _pieces([["K", "b", 1, 6], ["W", "b", 6, 6], ["P", "c", 2, 2], ["P", "c", 4, 2]])
 	t.case("knight taken, pawns still standing: the player wins", CardHooks.win_condition_winner(kat_cards, kat_gone, board, "b"), "b")
-	var breaker_cards := {"b": "tower_breaker", "c": "boss_kat"}
-	var cracked := GameRules.move_result(shielded, board, rook_index, Vector2i(4, 2), breaker_cards)
-	var hit_pawn := GameRules.piece_index_at(cracked, Vector2i(4, 2))
-	t.check("tower_breaker cracks Kat's pawn like any indestructible one", hit_pawn != -1 and bool(cracked[hit_pawn].get("cracked", false)))
+	var pawns_gone := _pieces([["K", "b", 1, 6], ["W", "b", 3, 6], ["S", "c", 3, 1]])
+	t.case("pawns gone, knight attacked: play on", CardHooks.win_condition_winner(kat_cards, pawns_gone, board, "b"), "")
 
 	# Kat moves first; the player's first reply is spared the execution.
 	t.case("first turn: unattacked Kat doesn't execute yet", CardHooks.win_condition_winner(kat_cards, unguarded, board, "b", false), "")
@@ -57,23 +52,36 @@ static func run() -> TestSuite:
 	t.case("bot without the grace: execution right after the player's first reply", int(without_grace.get("score", 0)), SilnikBota.WIN - 1)
 	t.check("bot with the grace: no execution on the player's first reply", int(with_grace.get("score", 0)) < SilnikBota.WIN - 1)
 
-	# --- boss_goniec_kolorow: coin flip picks a home colour and nukes the rest ---
-	var heads := GameRules.color_bishop_setup([], board, "orzeł")
-	t.case("heads: the bishop starts on a light square", (heads["bishop_at"].x + heads["bishop_at"].y) % 2, 0)
-	t.check("heads: only dark squares are doomed", heads["destroy"].all(func(sq): return (sq.x + sq.y) % 2 == 1))
-	t.case("heads: exactly half the board is doomed", heads["destroy"].size(), 18)
-	t.check("heads: the bishop's own square survives", not heads["bishop_at"] in heads["destroy"])
-	t.case("heads: the bishop lands on the boss's own far edge, not the player's", heads["bishop_at"], Vector2i(1, 1))
-	var tails := GameRules.color_bishop_setup([], board, "reszka")
-	t.case("tails: the bishop starts on a dark square", (tails["bishop_at"].x + tails["bishop_at"].y) % 2, 1)
-	t.check("tails: only light squares are doomed", tails["destroy"].all(func(sq): return (sq.x + sq.y) % 2 == 0))
-	# --- and it skips a square some other piece already stands on ---
-	var crowded := GameRules.color_bishop_setup(_pieces([["K", "b", 1, 1]]), board, "orzeł")
-	t.check("a square someone's already standing on is skipped", crowded["bishop_at"] != Vector2i(1, 1))
-	t.case("the next free light square on that edge is used instead", crowded["bishop_at"], Vector2i(3, 1))
-	var packed_row := [["K", "b", 1, 1], ["P", "b", 3, 1], ["P", "b", 5, 1]]
-	var still_free := GameRules.color_bishop_setup(_pieces(packed_row), board, "orzeł")
-	t.case("with the whole far edge's light squares taken, it moves to the next row in", still_free["bishop_at"], Vector2i(2, 2))
+	# --- boss_goniec_kolorow: a coin freezes one square colour per move ---
+	var light_frozen := {"b": "", "c": "boss_goniec_kolorow", CardHooks.FROZEN_KEY: 0}
+	t.check("parity 0 freezes light squares", CardHooks.is_square_frozen(light_frozen, Vector2i(3, 3)))
+	t.check("...and leaves dark ones", not CardHooks.is_square_frozen(light_frozen, Vector2i(3, 4)))
+	var no_freeze := {"b": "", "c": "boss_goniec_kolorow"}
+	t.check("nothing frozen before the first coin", not CardHooks.is_square_frozen(no_freeze, Vector2i(3, 3)))
+	# A rook on a dark square: every orthogonal neighbour is light, so frozen.
+	var rook_dark := _pieces([["K", "b", 6, 5], ["W", "b", 2, 5], ["G", "c", 3, 1], ["G", "c", 4, 1]])
+	t.check("a rook can't step onto or slide through frozen squares", GameRules.legal_moves(rook_dark, board, 1, light_frozen).is_empty())
+	t.check("...and with its own colour frozen it can't leave either", GameRules.legal_moves(rook_dark, board, 1, {"b": "", "c": "boss_goniec_kolorow", CardHooks.FROZEN_KEY: 1}).is_empty())
+	var knight := _pieces([["K", "b", 6, 5], ["S", "b", 2, 5], ["G", "c", 3, 1], ["G", "c", 4, 1]])
+	t.check("a knight always lands on the other colour: frozen in place", GameRules.legal_moves(knight, board, 1, light_frozen).is_empty())
+	# Pieces on frozen squares can't move, attack or be captured.
+	var on_ice := _pieces([["K", "b", 6, 5], ["G", "b", 5, 5], ["G", "c", 3, 3], ["G", "c", 4, 1]])
+	t.check("a piece on a frozen square can't move", GameRules.legal_moves(on_ice, board, 2, light_frozen).is_empty())
+	t.check("...and doesn't attack anything", not GameRules.is_square_attacked(on_ice, board, Vector2i(5, 5), "c", light_frozen))
+	var bishop_ray := _pieces([["K", "b", 6, 5], ["G", "b", 6, 6], ["G", "c", 4, 4], ["G", "c", 4, 1]])
+	t.check("a frozen bishop can't be captured", not Vector2i(4, 4) in GameRules.legal_moves(bishop_ray, board, 1, light_frozen))
+	var dark_bishops := _pieces([["K", "b", 6, 6], ["G", "b", 1, 6], ["G", "c", 4, 3], ["G", "c", 4, 1]])
+	t.check("an unfrozen diagonal works as usual", Vector2i(4, 3) in GameRules.legal_moves(dark_bishops, board, 1, light_frozen))
+	var pawn_cap := _pieces([["K", "b", 6, 6], ["P", "b", 2, 5], ["G", "c", 3, 4], ["G", "c", 4, 1]])
+	var dark_frozen := {"b": "", "c": "boss_goniec_kolorow", CardHooks.FROZEN_KEY: 1}
+	t.check("a pawn can't capture onto a frozen square", not Vector2i(3, 4) in GameRules.legal_moves(pawn_cap, board, 1, dark_frozen))
+	t.check("anyone stuck by the freeze just waits", CardHooks.passes_when_stuck(light_frozen, "b") and CardHooks.passes_when_stuck(light_frozen, "c"))
+	t.case("both bishops gone: the player wins", CardHooks.win_condition_winner(light_frozen, _pieces([["K", "b", 6, 6], ["G", "b", 1, 6]]), board, "b"), "b")
+	t.case("one bishop left: play on", CardHooks.win_condition_winner(light_frozen, _pieces([["K", "b", 6, 6], ["G", "b", 1, 6], ["G", "c", 4, 1]]), board, "b"), "")
+	# The bot only obeys the freeze for the move it is choosing.
+	var bot_state := {"pieces": _pieces([["K", "b", 6, 6], ["W", "b", 1, 6], ["G", "c", 3, 3], ["G", "c", 4, 1]]), "board": board, "cards": light_frozen, "turn": "c"}
+	var bot_move: Dictionary = SilnikBota.wybierz_ruch(bot_state, {"czas_ms": 500, "max_glebokosc": 2, "losowosc": 0.0})
+	t.check("the bot moves only the unfrozen bishop, onto unfrozen squares", bot_move.get("from") == Vector2i(4, 1) and not CardHooks.is_square_frozen(light_frozen, bot_move.get("to")))
 
 	# --- boss_horda: captures convert the victim instead of removing it ---
 	var horda_cards := {"b": "", "c": "boss_horda"}
@@ -87,9 +95,9 @@ static func run() -> TestSuite:
 	var king_victim := _pieces([["P", "c", 2, 2], ["K", "b", 3, 3]])
 	var king_taken := GameRules.move_result(king_victim, board, 0, Vector2i(3, 3), horda_cards)
 	t.case("capturing the king removes it as normal, no conversion", GameRules.king_count(king_taken, "b"), 0)
-	t.check("boss_horda plays without a king", CardHooks.plays_without_king(horda_cards, "c"))
-	var horda_dead := _pieces([["K", "b", 1, 6]])
-	t.case("every horde pawn gone: the player wins", CardHooks.win_condition_winner(horda_cards, horda_dead, board, "b"), "b")
+	t.check("the horde has a king now", not CardHooks.plays_without_king(horda_cards, "c"))
+	var horda_kingless := _pieces([["K", "b", 1, 6], ["W", "b", 6, 6], ["P", "c", 2, 2]])
+	t.case("taking the horde's king wins", GameRules.king_capture_winner(horda_kingless, horda_cards), "b")
 	var horda_cornered := _pieces([["P", "c", 1, 1], ["K", "b", 1, 6]])
 	t.case("nothing but a king left: the horde wins", CardHooks.win_condition_winner(horda_cards, horda_cornered, board, "b"), "c")
 	t.check("a boxed-in horde doesn't pass either", not CardHooks.passes_when_stuck(horda_cards, "c"))

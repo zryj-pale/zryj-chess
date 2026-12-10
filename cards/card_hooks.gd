@@ -9,12 +9,24 @@ extends RefCounted
 
 ## moves / capture / attacks: does an active card remove this piece from
 ## play entirely (indestructible_pawns: pawns can't move, attack or be
-## captured)? boss_kat's own two pawns work the same way - a shield in front
-## of the executioner, nothing more.
+## captured)?
 static func is_piece_neutralized(cards: Dictionary, piece: Dictionary) -> bool:
 	if str(piece.get("type", "")) != "P":
 		return false
-	return CardRegistry.any_has(cards, "indestructible_pawns") or CardRegistry.has(cards, str(piece.get("color", "")), "boss_kat")
+	return CardRegistry.any_has(cards, "indestructible_pawns")
+
+## boss_goniec_kolorow: before every move a coin decides which square colour
+## is frozen for that move; main.gd stores it as cards["frozen"] (the parity
+## (x + y) % 2 of the frozen squares; absent = nothing frozen). Nothing may
+## enter, leave, slide through or capture onto a frozen square.
+const FROZEN_KEY := "frozen"
+
+static func is_square_frozen(cards: Dictionary, square: Vector2i) -> bool:
+	return cards.has(FROZEN_KEY) and posmod(square.x + square.y, 2) == int(cards[FROZEN_KEY])
+
+## A piece standing on a frozen square can't move or attack anything.
+static func is_piece_frozen(cards: Dictionary, piece: Dictionary) -> bool:
+	return cards.has(FROZEN_KEY) and is_square_frozen(cards, Vector2i(int(piece.get("x", 0)), int(piece.get("y", 0))))
 
 ## capture: is `piece` currently protected from being captured? Same as
 ## is_piece_neutralized(), except a piece that has already been cracked (see
@@ -30,11 +42,11 @@ static func can_break_indestructible(cards: Dictionary, attacker: Dictionary) ->
 	return str(attacker.get("type", "")) == "W" and CardRegistry.has(cards, str(attacker.get("color", "")), "tower_breaker")
 
 ## blocked_squares: is this square currently off-limits to movement/attacks
-## (duck_chess: the duck's square)?
+## (duck_chess: the duck's square; boss_goniec_kolorow: a frozen square)?
 static func is_square_blocked(cards: Dictionary, square: Vector2i, duck_position: Vector2i) -> bool:
 	if CardRegistry.any_has(cards, "duck_chess") and square == duck_position:
 		return true
-	return false
+	return is_square_frozen(cards, square)
 
 ## win_condition: has `mover` already won outright from the board state
 ## alone (racing_kings: a king reached the far edge)? Returns the winner
@@ -48,23 +60,23 @@ static func win_condition_winner(cards: Dictionary, pieces: Array, board: Array[
 	for boss in [GameRules.WHITE, GameRules.BLACK]:
 		var hero := GameRules.other_color(boss)
 		var is_mur := CardRegistry.has(cards, boss, "boss_mur")
-		var is_lean_boss := CardRegistry.has(cards, boss, "boss_kat") or CardRegistry.has(cards, boss, "boss_goniec_kolorow") or CardRegistry.has(cards, boss, "boss_horda")
+		var is_kat := CardRegistry.has(cards, boss, "boss_kat")
+		var is_lean_boss := is_kat or CardRegistry.has(cards, boss, "boss_goniec_kolorow") or CardRegistry.has(cards, boss, "boss_horda")
 		if not is_mur and not is_lean_boss:
 			continue
-		# boss_mur: the wall falls once all its segments are captured. The
-		# three lean bosses (boss_kat, boss_goniec_kolorow, boss_horda) have no
-		# army besides the handful of pieces they start with - the player wins
-		# once every one of them is gone. Against any of them the player falls
-		# once nothing but their king is left.
+		# boss_mur: the wall falls once all its segments are captured.
+		# boss_kat falls with its knight, whatever pawns are left; the other
+		# lean bosses (boss_goniec_kolorow, boss_horda) once every piece they
+		# have is gone (the horde, having a king, usually falls with it
+		# first). Against any of them the player falls once nothing but their
+		# king is left.
 		if is_mur:
 			if GameRules.wall_segments(pieces, boss).is_empty():
 				return hero
 		else:
-			# Kat's indestructible pawns are only a shield: once the
-			# executioner itself is gone, the fight is won.
 			var boss_alive := false
 			for piece in pieces:
-				if str(piece["color"]) == boss and not is_piece_neutralized(cards, piece):
+				if str(piece["color"]) == boss and (not is_kat or str(piece["type"]) == "S"):
 					boss_alive = true
 					break
 			if not boss_alive:
@@ -79,11 +91,12 @@ static func win_condition_winner(cards: Dictionary, pieces: Array, board: Array[
 		if hero_kings > 0 and hero_pieces == hero_kings:
 			return boss
 		# boss_kat: if, right after the player's own turn, none of the player's
-		# pieces is attacking the executioner, it takes the player's king.
-		if executioner_armed and mover == hero and CardRegistry.has(cards, boss, "boss_kat"):
+		# pieces is attacking the executioner (the knight - its pawns don't
+		# count), it takes the player's king.
+		if executioner_armed and mover == hero and is_kat:
 			var under_attack := false
 			for piece in pieces:
-				if str(piece["color"]) == boss and not is_piece_neutralized(cards, piece) and GameRules.is_square_attacked(pieces, board, Vector2i(int(piece["x"]), int(piece["y"])), hero, cards):
+				if str(piece["color"]) == boss and str(piece["type"]) == "S" and GameRules.is_square_attacked(pieces, board, Vector2i(int(piece["x"]), int(piece["y"])), hero, cards):
 					under_attack = true
 					break
 			if not under_attack:
@@ -92,16 +105,18 @@ static func win_condition_winner(cards: Dictionary, pieces: Array, board: Array[
 
 ## Does `color` play without a king at all, so losing every king is not a
 ## loss (boss_mur: the wall has none - it falls when its segments do; the
-## same goes for the lean bosses boss_kat, boss_goniec_kolorow and
-## boss_horda, which never had a king to begin with)?
+## same goes for the lean bosses boss_kat and boss_goniec_kolorow, which never
+## had a king to begin with; boss_horda has one and plays by the usual rule)?
 static func plays_without_king(cards: Dictionary, color: String) -> bool:
-	return CardRegistry.has(cards, color, "boss_mur") or CardRegistry.has(cards, color, "boss_kat") or CardRegistry.has(cards, color, "boss_goniec_kolorow") or CardRegistry.has(cards, color, "boss_horda")
+	return CardRegistry.has(cards, color, "boss_mur") or CardRegistry.has(cards, color, "boss_kat") or CardRegistry.has(cards, color, "boss_goniec_kolorow")
 
 ## pass: may `color`, having no legal move, simply skip its turn instead of
-## being stalemated (boss_mur: a wall boxed in by holes just waits)? The lean
-## bosses don't - boxing one in is an ordinary stalemate.
+## being stalemated (boss_mur: a wall boxed in by holes just waits)? Against
+## boss_goniec_kolorow both sides do: a freeze that leaves nothing able to
+## move only lasts until the next coin. The other lean bosses don't - boxing
+## one in is an ordinary stalemate.
 static func passes_when_stuck(cards: Dictionary, color: String) -> bool:
-	return CardRegistry.has(cards, color, "boss_mur")
+	return CardRegistry.has(cards, color, "boss_mur") or CardRegistry.any_has(cards, "boss_goniec_kolorow")
 
 ## after_move: does the move that just landed require an extra input step
 ## before the turn can be considered finished (duck_chess: place the duck)?
