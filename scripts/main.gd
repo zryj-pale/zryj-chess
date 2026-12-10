@@ -40,21 +40,18 @@ const BOSSES := [
 	{"name": "Mur", "card": "boss_mur", "music": "termofor", "tiles": 3,
 		"army": [["M", Vector2i(2, 1)], ["M", Vector2i(3, 1)], ["M", Vector2i(4, 1)], ["M", Vector2i(5, 1)]],
 		"description": "Cztery wieże złączone w jeden mur. Suną razem jak wieża i miażdżą wszystko, na czym staną. Zbij wszystkie 4 części - przegrywasz, gdy zostanie ci sam król albo gdy nie masz ruchu."},
+	# Two executioners and nothing else - both must be kept under attack.
 	{"name": "Kat", "card": "boss_kat", "music": "termofor", "tiles": 3,
-		# Six pawns zigzagging between rows 2 and 3.
-		"army": [["S", Vector2i(3, 1)], ["P", Vector2i(1, 2)], ["P", Vector2i(2, 3)], ["P", Vector2i(3, 2)],
-			["P", Vector2i(4, 3)], ["P", Vector2i(5, 2)], ["P", Vector2i(6, 3)]],
-		"description": "Skoczek za zygzakiem sześciu zwykłych pionów. Zaczyna pierwszy. Od twojej drugiej tury na koniec każdej z nich któraś twoja figura musi atakować skoczka, inaczej ścina twojego króla. Zbij skoczka - przegrywasz też, gdy zostanie ci sam król."},
+		"army": [["S", Vector2i(2, 1)], ["S", Vector2i(5, 1)]],
+		"description": "Dwa skoczki-katy, bez pionów. Zaczynają pierwsze. Od twojej drugiej tury na koniec każdej z nich musisz atakować OBA katy, inaczej nieatakowany ścina twojego króla. Zbij oba - przegrywasz też, gdy zostanie ci sam król."},
 	# One bishop on each square colour: (3,1) is light, (4,1) dark.
 	{"name": "Goniec Kolorów", "card": "boss_goniec_kolorow", "music": "termofor", "tiles": 4,
 		"army": [["G", Vector2i(3, 1)], ["G", Vector2i(4, 1)]],
 		"description": "Dwa gońce - jeden na białych, drugi na czarnych polach. Przed każdym ruchem moneta zamraża wszystkie białe albo wszystkie czarne pola: nie można na nie wejść, zejść z nich ani przez nie przejść. Zbij oba gońce - przegrywasz, gdy zostanie ci sam król."},
-	# Two staggered lines: every front pawn is guarded by one behind it, the
-	# king tucked in at the back.
+	# Two full rows of pawns, no king.
 	{"name": "Horda", "card": "boss_horda", "music": "termofor", "tiles": 2,
-		"army": [["P", Vector2i(1, 2)], ["P", Vector2i(3, 2)], ["P", Vector2i(4, 2)], ["P", Vector2i(6, 2)],
-			["P", Vector2i(2, 1)], ["P", Vector2i(5, 1)], ["K", Vector2i(4, 1)]],
-		"description": "Król i sześć pionów w dwóch liniach - tylne osłaniają przednie. Ich bicie nie usuwa twoich figur - zamienia je w kolejne piony hordy. Zbij króla hordy - przegrywasz, gdy zostanie ci sam król."},
+		"army": [["P", Vector2i(1, 2)], ["P", Vector2i(2, 2)], ["P", Vector2i(3, 2)], ["P", Vector2i(4, 2)], ["P", Vector2i(5, 2)], ["P", Vector2i(6, 2)], ["P", Vector2i(1, 1)], ["P", Vector2i(2, 1)], ["P", Vector2i(3, 1)], ["P", Vector2i(4, 1)], ["P", Vector2i(5, 1)], ["P", Vector2i(6, 1)]],
+		"description": "Dwanaście pionów w dwóch pełnych rzędach, bez króla. Ich bicie nie usuwa twoich figur - zamienia je w kolejne piony hordy. Zbij wszystkie - przegrywasz, gdy zostanie ci sam król."},
 ]
 const PROMOTION_CHOICES := ["H", "W", "G", "S"]
 const PROMOTION_LABELS := {"H": "Hetman", "W": "Wieża", "G": "Goniec", "S": "Skoczek"}

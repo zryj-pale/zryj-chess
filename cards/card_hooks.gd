@@ -65,10 +65,9 @@ static func win_condition_winner(cards: Dictionary, pieces: Array, board: Array[
 		if not is_mur and not is_lean_boss:
 			continue
 		# boss_mur: the wall falls once all its segments are captured.
-		# boss_kat falls with its knight, whatever pawns are left; the other
+		# boss_kat falls with its knights, whatever else is left; the other
 		# lean bosses (boss_goniec_kolorow, boss_horda) once every piece they
-		# have is gone (the horde, having a king, usually falls with it
-		# first). Against any of them the player falls once nothing but their
+		# have is gone. Against any of them the player falls once nothing but their
 		# king is left.
 		if is_mur:
 			if GameRules.wall_segments(pieces, boss).is_empty():
@@ -90,25 +89,21 @@ static func win_condition_winner(cards: Dictionary, pieces: Array, board: Array[
 					hero_kings += 1
 		if hero_kings > 0 and hero_pieces == hero_kings:
 			return boss
-		# boss_kat: if, right after the player's own turn, none of the player's
-		# pieces is attacking the executioner (the knight - its pawns don't
-		# count), it takes the player's king.
+		# boss_kat: if, right after the player's own turn, any executioner (a
+		# knight) is not under attack by the player, it takes the player's
+		# king - with two of them, both have to be kept under attack.
 		if executioner_armed and mover == hero and is_kat:
-			var under_attack := false
 			for piece in pieces:
-				if str(piece["color"]) == boss and str(piece["type"]) == "S" and GameRules.is_square_attacked(pieces, board, Vector2i(int(piece["x"]), int(piece["y"])), hero, cards):
-					under_attack = true
-					break
-			if not under_attack:
-				return boss
+				if str(piece["color"]) == boss and str(piece["type"]) == "S" and not GameRules.is_square_attacked(pieces, board, Vector2i(int(piece["x"]), int(piece["y"])), hero, cards):
+					return boss
 	return ""
 
 ## Does `color` play without a king at all, so losing every king is not a
 ## loss (boss_mur: the wall has none - it falls when its segments do; the
-## same goes for the lean bosses boss_kat and boss_goniec_kolorow, which never
-## had a king to begin with; boss_horda has one and plays by the usual rule)?
+## same goes for the lean bosses boss_kat, boss_goniec_kolorow and
+## boss_horda, which never had a king to begin with)?
 static func plays_without_king(cards: Dictionary, color: String) -> bool:
-	return CardRegistry.has(cards, color, "boss_mur") or CardRegistry.has(cards, color, "boss_kat") or CardRegistry.has(cards, color, "boss_goniec_kolorow")
+	return CardRegistry.has(cards, color, "boss_mur") or CardRegistry.has(cards, color, "boss_kat") or CardRegistry.has(cards, color, "boss_goniec_kolorow") or CardRegistry.has(cards, color, "boss_horda")
 
 ## pass: may `color`, having no legal move, simply skip its turn instead of
 ## being stalemated (boss_mur: a wall boxed in by holes just waits)? Against
