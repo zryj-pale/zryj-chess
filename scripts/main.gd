@@ -543,6 +543,31 @@ func _begin_boss_fight(boss_index: int, loadout_index: int) -> void:
 
 # Starts once the board is open for play: a boss's own track, otherwise the
 # shuffled match playlist (the coin toss plays its own music until then).
+# The result bar's shortcut to the position editor. It opens on top of the
+# finished match rather than replacing it, so its "powrót" button can bring
+# the very same result screen back. After a boss fight it edits the loadout
+# that fight used, and a retry afterwards plays whichever slot was left open.
+func _open_setup_over_result(result_layer: CanvasLayer) -> void:
+	if not boss_fight_setup.is_empty():
+		PozycjaOsobista.editing_loadout_index = int(boss_fight_setup["loadout"])
+	var layer := CanvasLayer.new()
+	layer.layer = 50
+	add_child(layer)
+	var backdrop := ColorRect.new()
+	backdrop.color = Color(0.3, 0.3, 0.3)
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(backdrop)
+	var editor = preload("res://scenes/ustawianie.tscn").instantiate()
+	editor.nad_meczem = true
+	result_layer.visible = false
+	editor.powrot.connect(func():
+		if not boss_fight_setup.is_empty():
+			boss_fight_setup["loadout"] = PozycjaOsobista.editing_loadout_index
+		layer.queue_free()
+		result_layer.visible = true
+		_play_match_music())
+	layer.add_child(editor)
+
 func _play_match_music() -> void:
 	if boss_music.is_empty():
 		Muzyka.graj_playliste(Muzyka.MECZ)
@@ -1586,6 +1611,11 @@ func _show_result(message: String, big_text: String) -> void:
 			get_tree().reload_current_scene()
 		)
 		row.add_child(retry_button)
+	if not NetworkManager.is_online:
+		var setup_button := Button.new()
+		setup_button.text = "Ustawianie pozycji"
+		setup_button.pressed.connect(_open_setup_over_result.bind(layer))
+		row.add_child(setup_button)
 	var back_button := Button.new()
 	back_button.text = "Powrót do menu"
 	back_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/menu glowne.tscn"))

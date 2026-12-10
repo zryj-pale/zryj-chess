@@ -46,6 +46,12 @@ var drag_preview = null
 var dragged_figure = null
 var drag_origin := Vector2i.ZERO
 var drag_moved := false
+# Opened from a match's result bar (main.gd) instead of as its own scene: the
+# "menu" button becomes "powrót" and hands control back with `powrot` rather
+# than leaving for the main menu. The cards screen is its own scene and would
+# lose the match behind it, so its button is hidden in this mode.
+signal powrot
+var nad_meczem := false
 
 func _ready() -> void:
 	Muzyka.graj("kreator")
@@ -65,6 +71,9 @@ func _ready() -> void:
 	$Opis.add_theme_font_size_override("font_size", 14)
 	$Opis.position.x = 8
 	$Opis.size.x = 496
+	if nad_meczem:
+		$menu.text = "powrót"
+		cards_toggle.visible = false
 
 # A Control parented to a Node2D anchors against an EMPTY rect, so "full
 # rect" anchors silently collapse the container to 0x0 and none of the board
@@ -387,6 +396,10 @@ func _on_reset_pressed() -> void:
 
 func _on_menu_pressed() -> void:
 	PozycjaOsobista.save_loadouts()
+	if nad_meczem:
+		_cancel_drag()
+		powrot.emit()
+		return
 	get_tree().change_scene_to_file("res://scenes/menu glowne.tscn")
 
 func _on_cards_toggle_pressed() -> void:
