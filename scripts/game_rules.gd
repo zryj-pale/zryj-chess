@@ -411,8 +411,9 @@ static func _knight_swap_moves(board: Array[Vector2i], start: Vector2i, cards: D
 	return result
 
 # bouncing_bishop: reflects off the board's own edges and off indestructible
-# pieces instead of stopping there; still stops (and captures if appropriate)
-# on any ordinary piece. A generous step budget guards against a direction
+# pieces instead of stopping there - but only once per move: where a second
+# bounce would be needed, the line ends. Still stops (and captures if
+# appropriate) on any ordinary piece. A generous step budget guards against a direction
 # that never finds anything to stop it on an irregular (holed) board.
 static func _bouncing_diagonal_moves(pieces: Array, board: Array[Vector2i], start: Vector2i, color: String, cards: Dictionary, duck: Vector2i) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
@@ -470,6 +471,9 @@ static func _bouncing_routes(pieces: Array, board: Array[Vector2i], start: Vecto
 		while steps < max_steps:
 			steps += 1
 			var next: Vector2i = pos + dir
+			var hits_edge := next.x < min_x or next.x > max_x or next.y < min_y or next.y > max_y
+			if hits_edge and pos != start and not bounces.is_empty():
+				break # the one bounce is already spent
 			var turned := false
 			if next.x < min_x or next.x > max_x:
 				dir.x = -dir.x
@@ -488,6 +492,8 @@ static func _bouncing_routes(pieces: Array, board: Array[Vector2i], start: Vecto
 			if occupant != -1:
 				var occ: Dictionary = pieces[occupant]
 				if CardHooks.is_capture_blocked(cards, occ):
+					if pos != start and not bounces.is_empty():
+						break # the one bounce is already spent
 					dir = -dir
 					if pos != start:
 						bounces.append(pos)

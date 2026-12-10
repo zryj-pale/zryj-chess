@@ -46,6 +46,10 @@ static func run() -> TestSuite:
 		bounced.size() > unbounced.size())
 	t.check("bouncing_bishop: path lists each bounce point, then the target",
 		GameRules.move_path(bishop_pieces, board, 0, Vector2i(4, 5), cards_bounce) == [Vector2i(1, 2), Vector2i(4, 5)])
+	var lone_bishop := [{"type": "G", "color": "b", "x": 3, "y": 6}, {"type": "K", "color": "b", "x": 1, "y": 1}, {"type": "K", "color": "c", "x": 6, "y": 6}]
+	var routes: Array = GameRules._bouncing_routes(lone_bishop, board, Vector2i(3, 6), "b", cards_bounce, Vector2i(-99, -99))
+	t.check("bouncing_bishop: it does bounce off an edge", routes.any(func(r): return r.size() == 2))
+	t.check("bouncing_bishop: ...but never more than once per move", routes.all(func(r): return r.size() <= 2))
 	t.check("bouncing_bishop: a square also reachable directly takes no detour",
 		GameRules.move_path(bishop_pieces, board, 0, Vector2i(6, 5), cards_bounce) == [Vector2i(6, 5)])
 	t.check("move_path: ordinary moves go straight to the target",

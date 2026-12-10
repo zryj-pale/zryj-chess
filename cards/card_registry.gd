@@ -11,7 +11,7 @@ const CARDS := {
 	"duck_chess": {"name": "Kacze szachy", "description": "Po ruchu figury ustaw kaczkę na wolnym polu.", "hooks": ["blocked_squares", "after_move"]},
 	"check_adds_tile": {"name": "Szach daje pole", "description": "Szach - postawienie ostatniego króla przeciwnika pod biciem - daje dodatkowe pole.", "hooks": ["after_move"]},
 	"knight_swap": {"name": "Zamiana skoczkiem", "description": "Skoczek zamienia się miejscami z dowolną figurą (własną lub wroga) zamiast ją bić - więc nigdy nie zbija też króla.", "hooks": ["moves", "capture", "attacks"]},
-	"bouncing_bishop": {"name": "Odbijający się goniec", "description": "Goniec odbija się od krawędzi planszy i od niezniszczalnych figur zamiast się zatrzymywać.", "hooks": ["moves"]},
+	"bouncing_bishop": {"name": "Odbijający się goniec", "description": "Goniec odbija się od krawędzi planszy i od niezniszczalnych figur zamiast się zatrzymywać - ale tylko raz na ruch.", "hooks": ["moves"]},
 	"castling": {"name": "Roszada", "description": "Król i wieża tego samego koloru w jednej linii (bez figur między nimi) mogą się roszować w dowolnym momencie, bez limitu i bez względu na wcześniejsze ruchy.", "hooks": ["moves"]},
 	"double_step_pawns": {"name": "Piony na dwa pola", "description": "Piony mogą ruszać się o dwa pola do przodu przy każdym ruchu.", "hooks": ["moves"]},
 	"omni_pawns": {"name": "Wszechkierunkowe piony", "description": "Piony mogą ruszać się o jedno pole w dowolną stronę (góra/dół/lewo/prawo), ale nadal biją tylko po skosie do przodu.", "hooks": ["moves"]},
