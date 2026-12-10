@@ -48,8 +48,8 @@ var drag_origin := Vector2i.ZERO
 var drag_moved := false
 # Opened from a match's result bar (main.gd) instead of as its own scene: the
 # "menu" button becomes "powrót" and hands control back with `powrot` rather
-# than leaving for the main menu. The cards screen is its own scene and would
-# lose the match behind it, so its button is hidden in this mode.
+# than leaving for the main menu. The cards screen then opens on top of this
+# one the same way, instead of replacing the scene and losing the match.
 signal powrot
 var nad_meczem := false
 
@@ -73,7 +73,6 @@ func _ready() -> void:
 	$Opis.size.x = 496
 	if nad_meczem:
 		$menu.text = "powrót"
-		cards_toggle.visible = false
 
 # A Control parented to a Node2D anchors against an EMPTY rect, so "full
 # rect" anchors silently collapse the container to 0x0 and none of the board
@@ -193,7 +192,7 @@ func _on_piece_selected(typ: String) -> void:
 	board_root.add_child(drag_preview)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if Ustawienia.is_open():
+	if Ustawienia.is_open() or not visible:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		_cancel_drag()
@@ -403,4 +402,14 @@ func _on_menu_pressed() -> void:
 	get_tree().change_scene_to_file("res://scenes/menu glowne.tscn")
 
 func _on_cards_toggle_pressed() -> void:
+	if nad_meczem:
+		_cancel_drag()
+		var cards = preload("res://scenes/karty.tscn").instantiate()
+		cards.nad_meczem = true
+		cards.powrot.connect(func():
+			cards.queue_free()
+			visible = true)
+		visible = false
+		get_parent().add_child(cards)
+		return
 	get_tree().change_scene_to_file("res://scenes/karty.tscn")

@@ -18,6 +18,12 @@ const CARD_SIZE := Vector2(108, 144) # 3:4 aspect ratio
 @onready var back_button: Button = $Margin/VBox/Header/BackButton
 @onready var no_card_button: Button = $Margin/VBox/NoCardButton
 
+# Opened over the position editor that itself sits over a finished match
+# (see ustawianie.gd): going back closes this overlay instead of loading the
+# editor scene, which would drop the match behind it.
+signal powrot
+var nad_meczem := false
+
 var current_page := 0
 var card_buttons: Dictionary = {}
 
@@ -87,4 +93,8 @@ func _refresh_selection() -> void:
 		button.button_pressed = PozycjaOsobista.wybrana_karta == id
 
 func _on_back_pressed() -> void:
+	if nad_meczem:
+		PozycjaOsobista.save_loadouts()
+		powrot.emit()
+		return
 	get_tree().change_scene_to_file("res://scenes/ustawianie.tscn")

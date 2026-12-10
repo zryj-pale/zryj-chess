@@ -72,6 +72,8 @@ const HINT_KEY_STALE := "!stale" # sentinel _hint_signature() can never return
 # Seconds the final position shows on its own before the result bar appears
 # (counted from the end of the last slide).
 const RESULT_DELAY := 0.5
+# How long the executed king's explosion plays before the result bar shows.
+const KING_EXPLOSION_TIME := 0.9
 # The red edge flash when a move would leave the own king hanging.
 const KING_WARNING_SHADER := preload("res://shaders/winieta_ostrzezenia.gdshader")
 const KING_WARNING_TIME := 0.45
@@ -145,6 +147,8 @@ var boss_fight_setup := {}
 # boss_kat: true until the player's first move has landed - Kat opens the
 # fight and that first reply doesn't trigger the execution.
 var _kat_grace := false
+# Extra seconds the result bar waits, e.g. for the king's explosion to play.
+var _extra_result_delay := 0.0
 var frozen_material: StandardMaterial3D
 var frozen_overlays: Array[MeshInstance3D] = []
 var _king_warning_tween: Tween
@@ -569,6 +573,32 @@ func _open_setup_over_result(result_layer: CanvasLayer) -> void:
 		result_layer.visible = true
 		_play_match_music())
 	layer.add_child(editor)
+
+# boss_kat: the player ended a turn without keeping every executioner under
+# attack (a bare king is a plain loss, no explosion). As soon as that last
+# move has landed, the king suddenly bursts into flying pieces.
+func _execute_king(victim_color: String) -> void:
+	var pieces := _rules_pieces()
+	var hero_pieces := 0
+	var king = null
+	for figura in figury:
+		if figura.kolor == victim_color:
+			hero_pieces += 1
+			if figura.typ == "K":
+				king = figura
+	if king == null or hero_pieces <= 1 or GameRules.king_count(pieces, victim_color) == 0:
+		return
+	var wait := 0.0
+	for figura in figury:
+		wait = maxf(wait, figura.czas_do_konca_przesuniecia())
+	wait += 0.15
+	_extra_result_delay = wait + KING_EXPLOSION_TIME
+	var tween := create_tween()
+	tween.tween_interval(wait)
+	tween.tween_callback(func():
+		if is_instance_valid(king):
+			king.eksploduj(TILE_SIZE_3D)
+			$dzwiek/kruszenie.play())
 
 func _play_match_music() -> void:
 	if boss_music.is_empty():
@@ -1025,6 +1055,8 @@ func _continue_after_move(mover: String) -> void:
 		_kat_grace = false
 	if winner.is_empty():
 		winner = CardHooks.win_condition_winner(active_cards, _rules_pieces(), dostepne_pola, mover, executioner_armed)
+		if winner == bot_color and mover != bot_color and CardRegistry.has(active_cards, winner, "boss_kat"):
+			_execute_king(mover)
 	if not winner.is_empty():
 		koniec_gry(winner)
 		return
@@ -1631,9 +1663,9 @@ func _show_result(message: String, big_text: String) -> void:
 		bar.size = size
 		bar.position = Vector2(((screen.x - size.x) / 2.0), screen.y - size.y - 12.0).round()
 	get_viewport().size_changed.connect(place)
-	var delay := RESULT_DELAY
+	var delay := RESULT_DELAY + _extra_result_delay
 	for figura in figury:
-		delay = maxf(delay, figura.czas_do_konca_przesuniecia() + RESULT_DELAY)
+		delay = maxf(delay, figura.czas_do_konca_przesuniecia() + RESULT_DELAY + _extra_result_delay)
 	# A tween on the bar's own layer dies with the scene if it is left first.
 	var reveal := layer.create_tween()
 	reveal.tween_interval(delay)

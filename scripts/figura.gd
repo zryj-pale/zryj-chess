@@ -244,6 +244,76 @@ func zbij_wizualnie(dym_za: float, znika_za: float, tile_size := 1.0) -> void:
 	tween.tween_interval(maxf(znika_za - dym_za, 0.0))
 	tween.tween_callback(queue_free)
 
+# boss_kat: the executed king bursts apart. Its current pixel-rendered image
+# is snapshotted and cut into small square chunks, each its own quad placed
+# exactly where that part of the king was, so for one frame nothing changes -
+# then every chunk flies outward (away from the king's centre, plus a kick
+# towards the camera and upward), tumbles, falls under gravity and fades.
+const WYBUCH_KAWALEK := 5 # texels per chunk side
+const WYBUCH_CZAS := 1.1
+const WYBUCH_PREDKOSC := 2.6 # world units/s at the outer rim
+const WYBUCH_GRAWITACJA := 6.0
+
+func eksploduj(tile_size := 1.0) -> void:
+	_przerwij_tween()
+	if _model_sprite == null or _model_sprite.texture == null:
+		visible = false
+		return
+	var image := _model_sprite.texture.get_image()
+	if image == null or image.is_empty():
+		visible = false
+		return
+	var snapshot := ImageTexture.create_from_image(image)
+	var source_transform := _model_sprite.global_transform
+	var px := _model_sprite.pixel_size
+	var size := image.get_size()
+	var parent := get_parent() as Node3D
+	var right := source_transform.basis.x.normalized()
+	var up := source_transform.basis.y.normalized()
+	var toward_camera := source_transform.basis.z.normalized()
+	var radius := maxf(size.x, size.y) * 0.5
+	for cy in range(0, size.y, WYBUCH_KAWALEK):
+		for cx in range(0, size.x, WYBUCH_KAWALEK):
+			var cell := Rect2i(cx, cy, mini(WYBUCH_KAWALEK, size.x - cx), mini(WYBUCH_KAWALEK, size.y - cy))
+			if not _ma_piksele(image, cell):
+				continue
+			var chunk := Sprite3D.new()
+			chunk.texture = snapshot
+			chunk.region_enabled = true
+			chunk.region_rect = Rect2(cell)
+			chunk.pixel_size = px
+			chunk.shaded = false
+			chunk.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			chunk.modulate = _model_sprite.modulate
+			# Offset of this cell's centre from the image centre, in texels
+			# (image y grows downward, the sprite's up axis the other way).
+			var from_center := Vector2(cx + cell.size.x * 0.5 - size.x * 0.5, size.y * 0.5 - (cy + cell.size.y * 0.5))
+			parent.add_child(chunk)
+			chunk.global_transform = Transform3D(source_transform.basis, source_transform.origin + (right * from_center.x + up * from_center.y) * px)
+			var outward := (right * from_center.x + up * from_center.y).normalized() if from_center.length() > 0.01 else up
+			var speed := WYBUCH_PREDKOSC * tile_size * (0.45 + 0.75 * clampf(from_center.length() / radius, 0.0, 1.0)) * randf_range(0.7, 1.3)
+			var velocity := outward * speed + toward_camera * randf_range(-0.4, 1.2) * tile_size + Vector3.UP * randf_range(0.8, 2.2) * tile_size
+			var spin := randf_range(-14.0, 14.0)
+			var start := chunk.global_transform
+			var tween := chunk.create_tween()
+			tween.tween_method(func(t: float) -> void:
+				var offset := velocity * t + Vector3.DOWN * 0.5 * WYBUCH_GRAWITACJA * tile_size * t * t
+				var basis := start.basis.rotated(toward_camera, spin * t)
+				chunk.global_transform = Transform3D(basis, start.origin + offset)
+				chunk.modulate.a = clampf(1.0 - (t / WYBUCH_CZAS - 0.55) / 0.45, 0.0, 1.0)
+			, 0.0, WYBUCH_CZAS * randf_range(0.8, 1.0), WYBUCH_CZAS)
+			tween.tween_callback(chunk.queue_free)
+	Dym.spawn(parent, position + _srodek_figury(tile_size), tile_size)
+	visible = false
+
+func _ma_piksele(image: Image, cell: Rect2i) -> bool:
+	for y in range(cell.position.y, cell.end.y):
+		for x in range(cell.position.x, cell.end.x):
+			if image.get_pixel(x, y).a > 0.5:
+				return true
+	return false
+
 func czas_do_konca_przesuniecia() -> float:
 	if _slide_tween == null or not _slide_tween.is_valid():
 		return 0.0
