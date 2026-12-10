@@ -244,75 +244,146 @@ func zbij_wizualnie(dym_za: float, znika_za: float, tile_size := 1.0) -> void:
 	tween.tween_interval(maxf(znika_za - dym_za, 0.0))
 	tween.tween_callback(queue_free)
 
-# boss_kat: the executed king bursts apart. Its current pixel-rendered image
-# is snapshotted and cut into small square chunks, each its own quad placed
-# exactly where that part of the king was, so for one frame nothing changes -
-# then every chunk flies outward (away from the king's centre, plus a kick
-# towards the camera and upward), tumbles, falls under gravity and fades.
-const WYBUCH_KAWALEK := 5 # texels per chunk side
-const WYBUCH_CZAS := 1.1
-const WYBUCH_PREDKOSC := 2.6 # world units/s at the outer rim
-const WYBUCH_GRAWITACJA := 6.0
+# boss_kat: the executed king bursts apart for real. Its own 3D model is cut
+# into chunks (every triangle goes to the nearest of a few random seed points
+# inside the model, so each chunk is a ragged patch of the actual surface)
+# and every chunk becomes a RigidBody3D with its own convex collider - thrown
+# outward from the king's centre and upward, spinning, then left to the
+# physics engine like the coin toss: they bounce off the board's floor (see
+# main.gd) or tumble over its edge, and shrink away at the end.
+const WYBUCH_KAWALKI := 16
+const WYBUCH_PREDKOSC := 3.2 # world units/s
+const WYBUCH_W_GORE := 3.0
+const WYBUCH_OBROT := 14.0 # rad/s at most
+const WYBUCH_CZAS := 2.6 # seconds before the chunks start shrinking away
+const WYBUCH_ZNIKANIE := 0.5
+# The cream white pieces get in the pixel render (piece_pixel_render.gd).
+const WYBUCH_KREM := Color8(236, 200, 132)
 
 func eksploduj(tile_size := 1.0) -> void:
 	_przerwij_tween()
-	if _model_sprite == null or _model_sprite.texture == null:
-		visible = false
-		return
-	var image := _model_sprite.texture.get_image()
-	if image == null or image.is_empty():
-		visible = false
-		return
-	var snapshot := ImageTexture.create_from_image(image)
-	var source_transform := _model_sprite.global_transform
-	var px := _model_sprite.pixel_size
-	var size := image.get_size()
+	var model := model_dla(typ, kolor)
 	var parent := get_parent() as Node3D
-	var right := source_transform.basis.x.normalized()
-	var up := source_transform.basis.y.normalized()
-	var toward_camera := source_transform.basis.z.normalized()
-	var radius := maxf(size.x, size.y) * 0.5
-	for cy in range(0, size.y, WYBUCH_KAWALEK):
-		for cx in range(0, size.x, WYBUCH_KAWALEK):
-			var cell := Rect2i(cx, cy, mini(WYBUCH_KAWALEK, size.x - cx), mini(WYBUCH_KAWALEK, size.y - cy))
-			if not _ma_piksele(image, cell):
-				continue
-			var chunk := Sprite3D.new()
-			chunk.texture = snapshot
-			chunk.region_enabled = true
-			chunk.region_rect = Rect2(cell)
-			chunk.pixel_size = px
-			chunk.shaded = false
-			chunk.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-			chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			chunk.modulate = _model_sprite.modulate
-			# Offset of this cell's centre from the image centre, in texels
-			# (image y grows downward, the sprite's up axis the other way).
-			var from_center := Vector2(cx + cell.size.x * 0.5 - size.x * 0.5, size.y * 0.5 - (cy + cell.size.y * 0.5))
-			parent.add_child(chunk)
-			chunk.global_transform = Transform3D(source_transform.basis, source_transform.origin + (right * from_center.x + up * from_center.y) * px)
-			var outward := (right * from_center.x + up * from_center.y).normalized() if from_center.length() > 0.01 else up
-			var speed := WYBUCH_PREDKOSC * tile_size * (0.45 + 0.75 * clampf(from_center.length() / radius, 0.0, 1.0)) * randf_range(0.7, 1.3)
-			var velocity := outward * speed + toward_camera * randf_range(-0.4, 1.2) * tile_size + Vector3.UP * randf_range(0.8, 2.2) * tile_size
-			var spin := randf_range(-14.0, 14.0)
-			var start := chunk.global_transform
-			var tween := chunk.create_tween()
-			tween.tween_method(func(t: float) -> void:
-				var offset := velocity * t + Vector3.DOWN * 0.5 * WYBUCH_GRAWITACJA * tile_size * t * t
-				var basis := start.basis.rotated(toward_camera, spin * t)
-				chunk.global_transform = Transform3D(basis, start.origin + offset)
-				chunk.modulate.a = clampf(1.0 - (t / WYBUCH_CZAS - 0.55) / 0.45, 0.0, 1.0)
-			, 0.0, WYBUCH_CZAS * randf_range(0.8, 1.0), WYBUCH_CZAS)
-			tween.tween_callback(chunk.queue_free)
-	Dym.spawn(parent, position + _srodek_figury(tile_size), tile_size)
+	var triangles: Array = [] # [a, b, c, na, nb, nc, uva, uvb, uvc, material]
+	if model != null:
+		for mesh_instance in _siatki(model):
+			_zbierz_trojkaty(mesh_instance, triangles)
 	visible = false
+	if triangles.is_empty() or parent == null:
+		return
+	var low := Vector3(INF, INF, INF)
+	var high := -low
+	for tri in triangles:
+		for i in 3:
+			low = low.min(tri[i])
+			high = high.max(tri[i])
+	var center := (low + high) * 0.5
+	var seeds: Array[Vector3] = []
+	for i in WYBUCH_KAWALKI:
+		seeds.append(Vector3(randf_range(low.x, high.x), randf_range(low.y, high.y), randf_range(low.z, high.z)))
+	var groups: Array = []
+	for i in WYBUCH_KAWALKI:
+		groups.append([])
+	for tri in triangles:
+		var mid: Vector3 = (tri[0] + tri[1] + tri[2]) / 3.0
+		var best := 0
+		for i in range(1, seeds.size()):
+			if mid.distance_squared_to(seeds[i]) < mid.distance_squared_to(seeds[best]):
+				best = i
+		groups[best].append(tri)
+	for group in groups:
+		if not group.is_empty():
+			_rzuc_kawalek(parent, group, center, tile_size)
+	Dym.spawn(parent, position + _srodek_figury(tile_size), tile_size)
 
-func _ma_piksele(image: Image, cell: Rect2i) -> bool:
-	for y in range(cell.position.y, cell.end.y):
-		for x in range(cell.position.x, cell.end.x):
-			if image.get_pixel(x, y).a > 0.5:
-				return true
-	return false
+func _zbierz_trojkaty(mesh_instance: MeshInstance3D, out: Array) -> void:
+	var mesh := mesh_instance.mesh
+	if mesh == null:
+		return
+	var xform := mesh_instance.global_transform
+	var normal_basis := xform.basis.inverse().transposed()
+	for surface in mesh.get_surface_count():
+		if mesh.surface_get_primitive_type(surface) != Mesh.PRIMITIVE_TRIANGLES:
+			continue
+		var arrays := mesh.surface_get_arrays(surface)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL] if arrays[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+		var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV] if arrays[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		if indices.is_empty():
+			for i in verts.size():
+				indices.append(i)
+		var material := mesh_instance.get_active_material(surface)
+		for t in range(0, indices.size() - 2, 3):
+			var tri := []
+			for k in 3:
+				tri.append(xform * verts[indices[t + k]])
+			for k in 3:
+				tri.append((normal_basis * normals[indices[t + k]]).normalized() if not normals.is_empty() else Vector3.UP)
+			for k in 3:
+				tri.append(uvs[indices[t + k]] if not uvs.is_empty() else Vector2.ZERO)
+			tri.append(material)
+			out.append(tri)
+
+func _rzuc_kawalek(parent: Node3D, group: Array, center: Vector3, tile_size: float) -> void:
+	var mid := Vector3.ZERO
+	for tri in group:
+		mid += (tri[0] + tri[1] + tri[2]) / 3.0
+	mid /= group.size()
+	# One surface per material, vertices relative to the chunk's own centre.
+	var by_material := {}
+	var points := PackedVector3Array()
+	for tri in group:
+		var material = tri[9]
+		if not by_material.has(material):
+			by_material[material] = SurfaceTool.new()
+			by_material[material].begin(Mesh.PRIMITIVE_TRIANGLES)
+		var tool: SurfaceTool = by_material[material]
+		for k in 3:
+			tool.set_normal(tri[3 + k])
+			tool.set_uv(tri[6 + k])
+			tool.add_vertex(tri[k] - mid)
+			points.append(tri[k] - mid)
+	var mesh := ArrayMesh.new()
+	for material in by_material:
+		var tool: SurfaceTool = by_material[material]
+		tool.commit(mesh)
+		var surface_material: Material = material.duplicate() if material != null else StandardMaterial3D.new()
+		if surface_material is BaseMaterial3D:
+			# A chunk is a patch of an open shell - show its inside too.
+			surface_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+			if kolor != "c":
+				# The pixel render recolours white pieces to one flat cream
+				# by luminance; the dark wood texture times cream would read
+				# brown instead, so the chunks drop it for the cream itself.
+				surface_material.albedo_texture = null
+				surface_material.albedo_color = WYBUCH_KREM
+		mesh.surface_set_material(mesh.get_surface_count() - 1, surface_material)
+	var body := RigidBody3D.new()
+	body.mass = 0.05
+	var physics := PhysicsMaterial.new()
+	physics.bounce = 0.35
+	physics.friction = 0.7
+	body.physics_material_override = physics
+	var shape := CollisionShape3D.new()
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = points
+	shape.shape = hull
+	body.add_child(shape)
+	var view := MeshInstance3D.new()
+	view.mesh = mesh
+	body.add_child(view)
+	parent.add_child(body)
+	body.global_position = mid
+	var away := mid - center
+	away.y = maxf(away.y, 0.0)
+	var outward := away.normalized() if away.length() > 0.01 else Vector3(randf_range(-1, 1), 0.0, randf_range(-1, 1)).normalized()
+	body.linear_velocity = (outward * WYBUCH_PREDKOSC * randf_range(0.6, 1.3) + Vector3.UP * WYBUCH_W_GORE * randf_range(0.6, 1.2)) * tile_size
+	body.angular_velocity = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * WYBUCH_OBROT
+	var tween := body.create_tween()
+	tween.tween_interval(WYBUCH_CZAS * randf_range(0.85, 1.15))
+	tween.tween_property(view, "scale", Vector3.ONE * 0.01, WYBUCH_ZNIKANIE)
+	tween.tween_callback(body.queue_free)
 
 func czas_do_konca_przesuniecia() -> float:
 	if _slide_tween == null or not _slide_tween.is_valid():

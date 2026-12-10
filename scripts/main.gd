@@ -73,7 +73,7 @@ const HINT_KEY_STALE := "!stale" # sentinel _hint_signature() can never return
 # (counted from the end of the last slide).
 const RESULT_DELAY := 0.5
 # How long the executed king's explosion plays before the result bar shows.
-const KING_EXPLOSION_TIME := 0.9
+const KING_EXPLOSION_TIME := 1.6
 # The red edge flash when a move would leave the own king hanging.
 const KING_WARNING_SHADER := preload("res://shaders/winieta_ostrzezenia.gdshader")
 const KING_WARNING_TIME := 0.45
@@ -597,8 +597,24 @@ func _execute_king(victim_color: String) -> void:
 	tween.tween_interval(wait)
 	tween.tween_callback(func():
 		if is_instance_valid(king):
+			_spawn_explosion_floor()
 			king.eksploduj(TILE_SIZE_3D)
 			$dzwiek/kruszenie.play())
+
+# Solid ground for the king's flying chunks: one box per square, its top at
+# the plates' resting plane, so chunks bounce on the board and fall off where
+# it ends. Removed once they are gone.
+func _spawn_explosion_floor() -> void:
+	var floor_body := StaticBody3D.new()
+	for pole in dostepne_pola:
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(TILE_SIZE_3D, 0.2 * TILE_SIZE_3D, TILE_SIZE_3D)
+		shape.shape = box
+		shape.position = _tile_to_world(pole) + Vector3(0.0, -0.1 * TILE_SIZE_3D, 0.0)
+		floor_body.add_child(shape)
+	board_root.add_child(floor_body)
+	get_tree().create_timer(5.0).timeout.connect(floor_body.queue_free)
 
 func _play_match_music() -> void:
 	if boss_music.is_empty():
