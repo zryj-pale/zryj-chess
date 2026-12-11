@@ -244,106 +244,170 @@ func zbij_wizualnie(dym_za: float, znika_za: float, tile_size := 1.0) -> void:
 	tween.tween_interval(maxf(znika_za - dym_za, 0.0))
 	tween.tween_callback(queue_free)
 
-# boss_kat: the executed king crumbles for real. Its own 3D model is filled
-# with small cubes (each column of the grid is ray-cast up through the mesh
-# and the spans between entry and exit hits are solid), the cubes are split
-# into chunks around a few random seeds, and every chunk becomes a
-# RigidBody3D - a solid, blocky lump of the king, not a hollow shell patch.
-# They are thrown outward and up with spin and handed to the physics engine
-# like the coin toss: they bounce on the board's floor (see main.gd), tumble
-# off its edges, and shrink away at the end.
-const WYBUCH_PODZIAL := 18 # cubes along the model's height
-const WYBUCH_KOSTEK_NA_KAWALEK := 14
-const WYBUCH_PREDKOSC := 2.4 # world units/s
-const WYBUCH_W_GORE := 2.6
-const WYBUCH_OBROT := 10.0 # rad/s at most
+# boss_kat: the executed king is blown apart from a charge in its middle.
+# Its own 3D model is fractured: the mesh is cut again and again by random
+# planes (the biggest piece first), every cut closing both halves with a cap
+# of raw inside material, so each chunk is a solid piece of the real king -
+# its carved surface outside, broken faces where it split. Every chunk then
+# becomes a RigidBody3D with a convex collider, thrown outward from the
+# charge and handed to the physics engine like the coin toss: chunks bounce
+# on the board's floor (see main.gd), tumble off its edges and shrink away.
+const WYBUCH_KAWALKI := 14
+const WYBUCH_PREDKOSC := 3.6 # world units/s, straight away from the charge
+const WYBUCH_W_GORE := 1.6
+const WYBUCH_OBROT := 12.0 # rad/s at most
 const WYBUCH_CZAS := 2.6 # seconds before the chunks start shrinking away
 const WYBUCH_ZNIKANIE := 0.5
-# The cream white pieces get in the pixel render (piece_pixel_render.gd).
+# The cream white pieces get in the pixel render (piece_pixel_render.gd),
+# and the colour of freshly broken wood inside a white or a black piece.
 const WYBUCH_KREM := Color8(236, 200, 132)
-const WYBUCH_CIEMNY := Color8(70, 52, 40)
+const WYBUCH_SRODEK_BIALY := Color8(196, 150, 92)
+const WYBUCH_SRODEK_CZARNY := Color8(58, 40, 30)
 
 func eksploduj(tile_size := 1.0) -> void:
 	_przerwij_tween()
 	var model := model_dla(typ, kolor)
 	var parent := get_parent() as Node3D
-	var triangles: Array = []
+	var triangles: Array = [] # [a, b, c, na, nb, nc, uva, uvb, uvc, material]
 	if model != null:
 		for mesh_instance in _siatki(model):
 			_zbierz_trojkaty(mesh_instance, triangles)
 	visible = false
 	if triangles.is_empty() or parent == null:
 		return
-	var low := Vector3(INF, INF, INF)
-	var high := -low
-	for tri in triangles:
-		for i in 3:
-			low = low.min(tri[i])
-			high = high.max(tri[i])
-	var cell := maxf((high.y - low.y) / WYBUCH_PODZIAL, 0.02)
-	var started := Time.get_ticks_usec()
-	var cells := _wypelnij_kostkami(triangles, low, high, cell)
-	print_verbose("king voxelised: %d tris, %d cubes, %d ms" % [triangles.size(), cells.size(), (Time.get_ticks_usec() - started) / 1000])
-	if cells.is_empty():
-		return
-	var keys: Array = cells.keys()
-	keys.shuffle()
-	var seed_count := clampi(keys.size() / WYBUCH_KOSTEK_NA_KAWALEK, 6, 40)
-	var seeds: Array = keys.slice(0, seed_count)
-	var groups: Array = []
-	for i in seeds.size():
-		groups.append([])
-	for key in keys:
-		var at := Vector3(key)
-		var best := 0
-		var best_distance := INF
-		for i in seeds.size():
-			# A little noise keeps the borders between chunks ragged
-			# instead of flat Voronoi planes.
-			var distance := at.distance_squared_to(Vector3(seeds[i])) * randf_range(0.8, 1.25)
-			if distance < best_distance:
-				best_distance = distance
-				best = i
-		groups[best].append(key)
-	var center := (low + high) * 0.5
-	var material := StandardMaterial3D.new()
-	material.albedo_color = WYBUCH_CIEMNY if kolor == "c" else WYBUCH_KREM
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for group in groups:
-		if not group.is_empty():
-			_rzuc_kawalek(parent, group, low, cell, center, material, tile_size)
+	var inside := StandardMaterial3D.new()
+	inside.albedo_color = WYBUCH_SRODEK_CZARNY if kolor == "c" else WYBUCH_SRODEK_BIALY
+	inside.roughness = 1.0
+	inside.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var whole := _granice(triangles)
+	var weld := maxf(whole.size.length(), 0.001) * 1e-5
+	var pieces: Array = [triangles]
+	var attempts := 0
+	while pieces.size() < WYBUCH_KAWALKI and attempts < WYBUCH_KAWALKI * 4:
+		attempts += 1
+		var biggest := 0
+		for i in pieces.size():
+			if _granice(pieces[i]).get_volume() > _granice(pieces[biggest]).get_volume():
+				biggest = i
+		var box := _granice(pieces[biggest])
+		var through := box.position + box.size * Vector3(randf_range(0.3, 0.7), randf_range(0.3, 0.7), randf_range(0.3, 0.7))
+		var normal := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized()
+		var halves := _rozetnij(pieces[biggest], through, normal, inside, weld)
+		if halves[0].size() < 8 or halves[1].size() < 8:
+			continue
+		pieces.remove_at(biggest)
+		pieces.append(halves[0])
+		pieces.append(halves[1])
+	# The charge sits in the lower middle of the king, so the crown and the
+	# top fly up and out while the base scatters along the board.
+	var charge := whole.get_center() + Vector3.DOWN * whole.size.y * 0.15
+	var materials := {}
+	for piece in pieces:
+		_rzuc_kawalek(parent, piece, charge, inside, materials, tile_size)
 	Dym.spawn(parent, position + _srodek_figury(tile_size), tile_size)
 
-# Grid cells (Vector3i, origin at `low`) that lie inside the model. Each
-# column is ray-cast upward; every pair of hits is an inside span. A model
-# whose shell is not closed still keeps a cube wherever a vertex sits.
-func _wypelnij_kostkami(triangles: Array, low: Vector3, high: Vector3, cell: float) -> Dictionary:
-	var filled := {}
-	var size := Vector3i(((high - low) / cell).ceil()) + Vector3i.ONE
-	for ix in size.x:
-		for iz in size.z:
-			var origin := low + Vector3((ix + 0.5) * cell, -cell, (iz + 0.5) * cell)
-			var hits: Array[float] = []
-			for tri in triangles:
-				var hit = Geometry3D.ray_intersects_triangle(origin, Vector3.UP, tri[0], tri[1], tri[2])
-				if hit != null:
-					hits.append(hit.y)
-			hits.sort()
-			var unique: Array[float] = []
-			for y in hits:
-				if unique.is_empty() or y - unique[unique.size() - 1] > cell * 0.05:
-					unique.append(y)
-			for i in range(0, unique.size() - 1, 2):
-				var from_y := int(floor((unique[i] - low.y) / cell))
-				var to_y := int(floor((unique[i + 1] - low.y) / cell))
-				for iy in range(from_y, to_y + 1):
-					var center_y := low.y + (iy + 0.5) * cell
-					if center_y >= unique[i] - cell * 0.5 and center_y <= unique[i + 1] + cell * 0.5:
-						filled[Vector3i(ix, iy, iz)] = true
-	for tri in triangles:
-		for i in 3:
-			filled[Vector3i(((tri[i] - low) / cell).floor())] = true
-	return filled
+func _granice(tris: Array) -> AABB:
+	var box := AABB(tris[0][0], Vector3.ZERO)
+	for tri in tris:
+		for k in 3:
+			box = box.expand(tri[k])
+	return box
+
+# Splits triangles by the plane through `through` with normal `normal`:
+# [behind, in front]. Straddling triangles are clipped, and the cut outline
+# is chained into loops and capped on both halves with `inside`.
+func _rozetnij(tris: Array, through: Vector3, normal: Vector3, inside: Material, weld: float) -> Array:
+	var behind: Array = []
+	var ahead: Array = []
+	var segments: Array = []
+	for tri in tris:
+		var d := [normal.dot(tri[0] - through), normal.dot(tri[1] - through), normal.dot(tri[2] - through)]
+		if d[0] <= 0.0 and d[1] <= 0.0 and d[2] <= 0.0:
+			behind.append(tri)
+			continue
+		if d[0] >= 0.0 and d[1] >= 0.0 and d[2] >= 0.0:
+			ahead.append(tri)
+			continue
+		var back_poly: Array = []
+		var front_poly: Array = []
+		var cut: Array = []
+		for k in 3:
+			var j := (k + 1) % 3
+			var corner := [tri[k], tri[3 + k], tri[6 + k]]
+			if d[k] <= 0.0:
+				back_poly.append(corner)
+			if d[k] >= 0.0:
+				front_poly.append(corner)
+			if (d[k] < 0.0 and d[j] > 0.0) or (d[k] > 0.0 and d[j] < 0.0):
+				# Always interpolate from the same end of an edge, so the two
+				# triangles sharing it get the very same cut point.
+				var from := k
+				var to := j
+				if tri[j] < tri[k]:
+					from = j
+					to = k
+				var t: float = d[from] / (d[from] - d[to])
+				var point := [tri[from].lerp(tri[to], t), tri[3 + from].lerp(tri[3 + to], t).normalized(), tri[6 + from].lerp(tri[6 + to], t)]
+				back_poly.append(point)
+				front_poly.append(point)
+				cut.append(point[0])
+		_wachlarz(back_poly, tri[9], behind)
+		_wachlarz(front_poly, tri[9], ahead)
+		if cut.size() == 2:
+			segments.append(cut)
+	for loop in _petle(segments, weld):
+		var center := Vector3.ZERO
+		for point in loop:
+			center += point
+		center /= loop.size()
+		for i in loop.size():
+			var p: Vector3 = loop[i]
+			var q: Vector3 = loop[(i + 1) % loop.size()]
+			behind.append([center, p, q, normal, normal, normal, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, inside])
+			ahead.append([center, q, p, -normal, -normal, -normal, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, inside])
+	return [behind, ahead]
+
+func _wachlarz(poly: Array, material, out: Array) -> void:
+	for i in range(1, poly.size() - 1):
+		out.append([poly[0][0], poly[i][0], poly[i + 1][0], poly[0][1], poly[i][1], poly[i + 1][1], poly[0][2], poly[i][2], poly[i + 1][2], material])
+
+# Chains cut segments into outlines (closed where the mesh is closed).
+func _petle(segments: Array, weld: float) -> Array:
+	var neighbours := {}
+	var where := {}
+	for segment in segments:
+		var keys := []
+		for point in segment:
+			var key := Vector3i((point / weld).round())
+			where[key] = point
+			keys.append(key)
+		if keys[0] == keys[1]:
+			continue
+		for i in 2:
+			if not neighbours.has(keys[i]):
+				neighbours[keys[i]] = []
+			neighbours[keys[i]].append(keys[1 - i])
+	var loops: Array = []
+	var used := {}
+	for start in neighbours:
+		if used.has(start):
+			continue
+		var loop: Array = []
+		var previous = null
+		var current = start
+		while current != null and not used.has(current):
+			used[current] = true
+			loop.append(where[current])
+			var next = null
+			for candidate in neighbours[current]:
+				if candidate != previous and not used.has(candidate):
+					next = candidate
+					break
+			previous = current
+			current = next
+		if loop.size() >= 3:
+			loops.append(loop)
+	return loops
 
 func _zbierz_trojkaty(mesh_instance: MeshInstance3D, out: Array) -> void:
 	var mesh := mesh_instance.mesh
@@ -374,42 +438,27 @@ func _zbierz_trojkaty(mesh_instance: MeshInstance3D, out: Array) -> void:
 			tri.append(material)
 			out.append(tri)
 
-func _rzuc_kawalek(parent: Node3D, group: Array, low: Vector3, cell: float, center: Vector3, material: Material, tile_size: float) -> void:
-	var in_group := {}
-	var mid := Vector3.ZERO
-	for key in group:
-		in_group[key] = true
-		mid += low + (Vector3(key) + Vector3.ONE * 0.5) * cell
-	mid /= group.size()
-	var tool := SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+func _rzuc_kawalek(parent: Node3D, piece: Array, charge: Vector3, inside: Material, materials: Dictionary, tile_size: float) -> void:
+	var mid := _granice(piece).get_center()
+	var by_material := {}
 	var points := PackedVector3Array()
-	var faces := [
-		[Vector3i(1, 0, 0), Vector3(1, 0, 0)], [Vector3i(-1, 0, 0), Vector3(-1, 0, 0)],
-		[Vector3i(0, 1, 0), Vector3(0, 1, 0)], [Vector3i(0, -1, 0), Vector3(0, -1, 0)],
-		[Vector3i(0, 0, 1), Vector3(0, 0, 1)], [Vector3i(0, 0, -1), Vector3(0, 0, -1)],
-	]
-	var half := cell * 0.5
-	for key in group:
-		var c := low + (Vector3(key) + Vector3.ONE * 0.5) * cell - mid
-		for corner in 8:
-			points.append(c + Vector3(half if corner & 1 else -half, half if corner & 2 else -half, half if corner & 4 else -half))
-		for face in faces:
-			# Faces shared with a neighbour in the same chunk stay hidden.
-			if in_group.has(key + face[0]):
-				continue
-			var n: Vector3 = face[1]
-			var u := Vector3(n.y, n.z, n.x) * half
-			var v := n.cross(u / half) * half
-			var f := c + n * half
-			var quad := [f - u - v, f + u - v, f + u + v, f - u + v]
-			for index in [0, 2, 1, 0, 3, 2]:
-				tool.set_normal(n)
-				tool.add_vertex(quad[index])
-	var mesh := tool.commit()
-	mesh.surface_set_material(0, material)
+	for tri in piece:
+		var material = tri[9]
+		if not by_material.has(material):
+			by_material[material] = SurfaceTool.new()
+			by_material[material].begin(Mesh.PRIMITIVE_TRIANGLES)
+		var tool: SurfaceTool = by_material[material]
+		for k in 3:
+			tool.set_normal(tri[3 + k])
+			tool.set_uv(tri[6 + k])
+			tool.add_vertex(tri[k] - mid)
+			points.append(tri[k] - mid)
+	var mesh := ArrayMesh.new()
+	for material in by_material:
+		by_material[material].commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, inside if material == inside else _material_skorupy(material, materials))
 	var body := RigidBody3D.new()
-	body.mass = 0.05 * group.size()
+	body.mass = 0.05 + 0.002 * piece.size()
 	var physics := PhysicsMaterial.new()
 	physics.bounce = 0.3
 	physics.friction = 0.8
@@ -424,15 +473,28 @@ func _rzuc_kawalek(parent: Node3D, group: Array, low: Vector3, cell: float, cent
 	body.add_child(view)
 	parent.add_child(body)
 	body.global_position = mid
-	var away := mid - center
-	away.y = maxf(away.y, 0.0)
-	var outward := away.normalized() if away.length() > 0.01 else Vector3(randf_range(-1, 1), 0.0, randf_range(-1, 1)).normalized()
-	body.linear_velocity = (outward * WYBUCH_PREDKOSC * randf_range(0.6, 1.3) + Vector3.UP * WYBUCH_W_GORE * randf_range(0.5, 1.2)) * tile_size
+	var away := mid - charge
+	var outward := away.normalized() if away.length() > 0.001 else Vector3.UP
+	body.linear_velocity = (outward * WYBUCH_PREDKOSC * randf_range(0.75, 1.3) + Vector3.UP * WYBUCH_W_GORE * randf_range(0.5, 1.0)) * tile_size
 	body.angular_velocity = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * WYBUCH_OBROT
 	var tween := body.create_tween()
 	tween.tween_interval(WYBUCH_CZAS * randf_range(0.85, 1.15))
 	tween.tween_property(view, "scale", Vector3.ONE * 0.01, WYBUCH_ZNIKANIE)
 	tween.tween_callback(body.queue_free)
+
+# The king's own surface material, shared by all chunks: white pieces get
+# the cream of the pixel render instead of the darker raw wood texture.
+func _material_skorupy(material, cache: Dictionary) -> Material:
+	if cache.has(material):
+		return cache[material]
+	var result: Material = material.duplicate() if material != null else StandardMaterial3D.new()
+	if result is BaseMaterial3D:
+		result.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if kolor != "c":
+			result.albedo_texture = null
+			result.albedo_color = WYBUCH_KREM
+	cache[material] = result
+	return result
 
 func czas_do_konca_przesuniecia() -> float:
 	if _slide_tween == null or not _slide_tween.is_valid():
