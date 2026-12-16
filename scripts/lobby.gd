@@ -56,14 +56,14 @@ func _maybe_send_ready() -> void:
 	if not role_known or transport_mode.is_empty():
 		return
 	status_label.text = "Połączenie: " + ("bezpośrednie P2P." if transport_mode == "direct" else "przez VPS (relay).") + "\nSynchronizowanie ustawień…"
-	NetworkManager.send_ready(_own_pieces(), _own_card(), PozycjaOsobista.nickname)
+	NetworkManager.send_ready(_own_pieces(), _own_card(), PozycjaOsobista.nickname, _own_tiles())
 
-func _on_remote_ready(pieces: Array, card: String, nickname: String) -> void:
+func _on_remote_ready(pieces: Array, card: String, nickname: String, tiles: Array) -> void:
 	if NetworkManager.is_host:
 		if nickname.is_empty():
 			status_label.text = "Drugi gracz nie podał nicku."
 			return
-		NetworkManager.start_game(_own_pieces(), pieces, _own_card(), card, PozycjaOsobista.nickname, nickname)
+		NetworkManager.start_game(_own_pieces(), pieces, _own_card(), card, PozycjaOsobista.nickname, nickname, _own_tiles(), tiles)
 
 func _on_game_started(_white_pieces: Array, _black_pieces: Array, _coin: String, _turn: String, _white_card: String, _black_card: String, _white_nickname: String, _black_nickname: String) -> void:
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
@@ -76,6 +76,14 @@ func _own_pieces() -> Array:
 	for piece in PozycjaOsobista.loadouts[0]["ustawienie"]:
 		var y: int = int(piece[1].y) if NetworkManager.is_host else 7 - int(piece[1].y)
 		result.append([piece[0], piece[1].x, y])
+	return result
+
+# Loadout 1's extra squares, mirrored to the top half for the guest exactly
+# like _own_pieces().
+func _own_tiles() -> Array:
+	var result: Array = []
+	for pole in PozycjaOsobista.loadout_tiles(0):
+		result.append([pole.x, pole.y if NetworkManager.is_host else 7 - pole.y])
 	return result
 
 func _own_card() -> String:

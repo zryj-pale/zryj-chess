@@ -301,13 +301,15 @@ static func piece_index_at(pieces: Array, target: Vector2i) -> int:
 			return index
 	return -1
 
-static func resolve_start_position(white: Array, black: Array, rng: RandomNumberGenerator) -> Dictionary:
+# `extra_squares`: squares laid in the setup screen on top of the base 6x6
+# (Vector2i or [x, y]), so pieces standing on them count for the check test.
+static func resolve_start_position(white: Array, black: Array, rng: RandomNumberGenerator, extra_squares: Array = []) -> Dictionary:
 	var pieces: Array = []
 	for raw_piece in white:
 		pieces.append({"type": str(raw_piece[0]), "color": WHITE, "x": int(raw_piece[1]), "y": int(raw_piece[2])})
 	for raw_piece in black:
 		pieces.append({"type": str(raw_piece[0]), "color": BLACK, "x": int(raw_piece[1]), "y": int(raw_piece[2])})
-	var board := initial_board()
+	var board := _board_with(extra_squares)
 	if king_count(pieces, WHITE) == 1 and king_count(pieces, BLACK) == 1 and is_in_check(pieces, board, WHITE) and is_in_check(pieces, board, BLACK):
 		for _attempt in range(500):
 			_shuffle_positions(pieces, board, rng)
@@ -315,18 +317,32 @@ static func resolve_start_position(white: Array, black: Array, rng: RandomNumber
 				break
 	return {"white": _wire_pieces(pieces, WHITE), "black": _wire_pieces(pieces, BLACK)}
 
-static func starting_turn(white: Array, black: Array, coin_result: String) -> String:
+static func starting_turn(white: Array, black: Array, coin_result: String, extra_squares: Array = []) -> String:
 	var pieces: Array = []
 	for raw_piece in white:
 		pieces.append({"type": str(raw_piece[0]), "color": WHITE, "x": int(raw_piece[1]), "y": int(raw_piece[2])})
 	for raw_piece in black:
 		pieces.append({"type": str(raw_piece[0]), "color": BLACK, "x": int(raw_piece[1]), "y": int(raw_piece[2])})
-	var board := initial_board()
+	var board := _board_with(extra_squares)
 	if is_in_check(pieces, board, WHITE):
 		return WHITE
 	if is_in_check(pieces, board, BLACK):
 		return BLACK
 	return BLACK if coin_result == "reszka" else WHITE
+
+static func _board_with(extra_squares: Array) -> Array[Vector2i]:
+	var board := initial_board()
+	for raw in extra_squares:
+		var square := Vector2i.ZERO
+		if typeof(raw) == TYPE_VECTOR2I:
+			square = raw
+		elif raw is Array and raw.size() >= 2:
+			square = Vector2i(int(raw[0]), int(raw[1]))
+		else:
+			continue
+		if not (square in board):
+			board.append(square)
+	return board
 
 static func initial_board() -> Array[Vector2i]:
 	var board: Array[Vector2i] = []

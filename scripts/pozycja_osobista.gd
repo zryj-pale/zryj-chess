@@ -9,6 +9,16 @@ const PROFILE_LOADOUTS_KEY := "loadouts"
 const PROFILE_LEGAL_MOVES_KEY := "show_legal_moves"
 const PROFILE_KEYBINDS_KEY := "keybinds"
 const LOADOUT_COUNT := 2
+# How many extra squares each player gets per match. Squares laid in the
+# setup screen (loadout "pola") come out of this same pool; whatever is left
+# can still be laid during the match with the "space" action.
+const TILE_COUNT := 3
+# Where the setup screen lets a player lay its extra squares: its own half of
+# the default 8x8 limit (rows 4..7), minus the base 6x3 the army starts on.
+const TILE_ZONE_MIN := Vector2i(0, 4)
+const TILE_ZONE_MAX := Vector2i(7, 7)
+const BASE_MIN := Vector2i(1, 4)
+const BASE_MAX := Vector2i(6, 6)
 
 # Every action the player is allowed to rebind, in the order the settings
 # screen lists them. Anything not in here (the built-in ui_* actions) stays
@@ -58,6 +68,34 @@ var ustawienie: Array:
 	set(value):
 		loadouts[editing_loadout_index]["ustawienie"] = value
 
+# Extra squares of the slot being edited (Array of Vector2i, white's view).
+var pola: Array:
+	get:
+		return loadouts[editing_loadout_index]["pola"]
+	set(value):
+		loadouts[editing_loadout_index]["pola"] = value
+
+static func is_base_square(pole: Vector2i) -> bool:
+	return pole.x >= BASE_MIN.x and pole.x <= BASE_MAX.x and pole.y >= BASE_MIN.y and pole.y <= BASE_MAX.y
+
+static func is_tile_zone_square(pole: Vector2i) -> bool:
+	return pole.x >= TILE_ZONE_MIN.x and pole.x <= TILE_ZONE_MAX.x \
+		and pole.y >= TILE_ZONE_MIN.y and pole.y <= TILE_ZONE_MAX.y and not is_base_square(pole)
+
+# A loadout's extra squares, cleaned up: only zone squares, no duplicates,
+# at most TILE_COUNT. Old saves without "pola" simply give none.
+func loadout_tiles(index: int) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	if index < 0 or index >= loadouts.size():
+		return result
+	for raw in loadouts[index].get("pola", []):
+		if typeof(raw) != TYPE_VECTOR2I:
+			continue
+		var pole: Vector2i = raw
+		if is_tile_zone_square(pole) and not (pole in result) and result.size() < TILE_COUNT:
+			result.append(pole)
+	return result
+
 var wybrana_karta: String:
 	get:
 		return loadouts[editing_loadout_index]["karta"]
@@ -75,7 +113,7 @@ func _ready() -> void:
 
 func _ensure_loadouts() -> void:
 	while loadouts.size() < LOADOUT_COUNT:
-		loadouts.append({"ustawienie": [], "karta": ""})
+		loadouts.append({"ustawienie": [], "karta": "", "pola": []})
 
 # A match needs a king to be playable at all. Checked at the point a match
 # actually starts (menu_glowne.gd for local, lobby.gd for online), not when
@@ -228,6 +266,7 @@ func _load_profile() -> void:
 					loadouts[i] = {
 						"ustawienie": entry.get("ustawienie", []),
 						"karta": str(entry.get("karta", "")),
+						"pola": entry.get("pola", []) if entry.get("pola", []) is Array else [],
 					}
 
 func _save_profile() -> void:

@@ -11,7 +11,7 @@ const MAX_RETRIES := 8
 signal peer_found
 signal role_assigned(is_host: bool)
 signal transport_ready(mode: String)
-signal remote_ready(pieces: Array, card: String, nickname: String)
+signal remote_ready(pieces: Array, card: String, nickname: String, tiles: Array)
 signal game_started(white_pieces: Array, black_pieces: Array, coin: String, turn: String, white_card: String, black_card: String, white_nickname: String, black_nickname: String)
 signal action_received(action: Dictionary)
 signal player_disconnected(reason: String)
@@ -35,6 +35,10 @@ var pending := {}
 var received_sequences := {}
 var white_pieces: Array = []
 var black_pieces: Array = []
+# Extra squares laid in each side's setup screen, [[x, y], ...] in board
+# coordinates (black's already mirrored to the top half).
+var white_tiles: Array = []
+var black_tiles: Array = []
 var coin_result := ""
 var coin_peer_ready := false
 var coin_peer_finished := false
@@ -83,6 +87,8 @@ func reset() -> void:
 	received_sequences.clear()
 	white_pieces.clear()
 	black_pieces.clear()
+	white_tiles.clear()
+	black_tiles.clear()
 	coin_result = ""
 	coin_peer_ready = false
 	coin_peer_finished = false
@@ -184,10 +190,10 @@ func _confirm_direct() -> void:
 		transport_mode = "direct"
 		transport_ready.emit(transport_mode)
 
-func send_ready(pieces: Array, card: String, nickname: String) -> void:
-	_send_reliable({"type": "ready", "pieces": pieces, "card": card if CardRegistry.is_valid(card) else "", "nickname": nickname.strip_edges()})
+func send_ready(pieces: Array, card: String, nickname: String, tiles: Array = []) -> void:
+	_send_reliable({"type": "ready", "pieces": pieces, "card": card if CardRegistry.is_valid(card) else "", "nickname": nickname.strip_edges(), "tiles": tiles})
 
-func start_game(host_white: Array, guest_black: Array, host_card: String, guest_card: String, host_nickname: String, guest_nickname: String) -> void:
+func start_game(host_white: Array, guest_black: Array, host_card: String, guest_card: String, host_nickname: String, guest_nickname: String, host_tiles: Array = [], guest_tiles: Array = []) -> void:
 	if not is_host:
 		return
 	if host_nickname.strip_edges().is_empty() or guest_nickname.strip_edges().is_empty():
@@ -200,7 +206,9 @@ func start_game(host_white: Array, guest_black: Array, host_card: String, guest_
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
-	var resolved := GameRules.resolve_start_position(host_white, guest_black, rng)
+	white_tiles = host_tiles
+	black_tiles = guest_tiles
+	var resolved := GameRules.resolve_start_position(host_white, guest_black, rng, white_tiles + black_tiles)
 	white_pieces = resolved["white"]
 	black_pieces = resolved["black"]
 	coin_result = ""
@@ -209,7 +217,7 @@ func start_game(host_white: Array, guest_black: Array, host_card: String, guest_
 	black_card = sanitized_guest_card
 	white_nickname = host_nickname.strip_edges()
 	black_nickname = guest_nickname.strip_edges()
-	_send_reliable({"type": "start", "white": white_pieces, "black": black_pieces, "coin": coin_result, "turn": initial_turn, "white_card": white_card, "black_card": black_card, "white_nickname": white_nickname, "black_nickname": black_nickname})
+	_send_reliable({"type": "start", "white": white_pieces, "black": black_pieces, "coin": coin_result, "turn": initial_turn, "white_card": white_card, "black_card": black_card, "white_nickname": white_nickname, "black_nickname": black_nickname, "white_tiles": white_tiles, "black_tiles": black_tiles})
 	game_started.emit(white_pieces, black_pieces, coin_result, initial_turn, white_card, black_card, white_nickname, black_nickname)
 
 func submit_action(action: Dictionary) -> void:
@@ -225,11 +233,14 @@ func _receive_payload(payload: Dictionary) -> void:
 	match payload.get("type", ""):
 		"ready":
 			if payload.get("pieces", []) is Array:
-				remote_ready.emit(payload["pieces"], str(payload.get("card", "")), str(payload.get("nickname", "")).strip_edges())
+				var tiles = payload.get("tiles", [])
+				remote_ready.emit(payload["pieces"], str(payload.get("card", "")), str(payload.get("nickname", "")).strip_edges(), tiles if tiles is Array else [])
 		"start":
 			if payload.get("white", []) is Array and payload.get("black", []) is Array:
 				white_pieces = payload["white"]
 				black_pieces = payload["black"]
+				white_tiles = payload.get("white_tiles", []) if payload.get("white_tiles", []) is Array else []
+				black_tiles = payload.get("black_tiles", []) if payload.get("black_tiles", []) is Array else []
 				coin_result = ""
 				initial_turn = ""
 				white_card = str(payload.get("white_card", ""))

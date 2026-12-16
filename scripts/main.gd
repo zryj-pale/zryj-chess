@@ -97,8 +97,8 @@ var wybrana = null
 var poczatkowe_pole := Vector2i.ZERO
 var kolor_posuniecia := "b"
 var my_color := ""
-var bialy_tiles := 2
-var czarny_tiles := 2
+var bialy_tiles: int = PozycjaOsobista.TILE_COUNT
+var czarny_tiles: int = PozycjaOsobista.TILE_COUNT
 var game_finished := false
 var input_enabled := false
 var coin_window = null
@@ -223,6 +223,8 @@ func _ready() -> void:
 		_apply_active_cards_setup()
 		NetworkManager.action_received.connect(_on_network_action)
 		NetworkManager.player_disconnected.connect(_on_player_disconnected)
+		_poloz_pola_startowe(NetworkManager.white_tiles, "b")
+		_poloz_pola_startowe(NetworkManager.black_tiles, "c")
 		ustawienie_z_pozycji(NetworkManager.white_pieces, NetworkManager.black_pieces)
 		_refresh_player_colors()
 		_refresh_match_tint()
@@ -454,6 +456,8 @@ func _begin_local_match(white_index: int, black_index: int) -> void:
 	active_cards = {"b": str(white_loadout.get("karta", "")), "c": str(black_loadout.get("karta", ""))}
 	player_nicknames = {"b": PozycjaOsobista.nickname, "c": PozycjaOsobista.nickname}
 	_apply_active_cards_setup()
+	_poloz_pola_startowe(_pola_loadoutu(white_index, false), "b")
+	_poloz_pola_startowe(_pola_loadoutu(black_index, true), "c")
 	for piece in white_loadout.get("ustawienie", []):
 		dodaj(str(piece[0]), "b", piece[1])
 	for piece in black_loadout.get("ustawienie", []):
@@ -461,6 +465,38 @@ func _begin_local_match(white_index: int, black_index: int) -> void:
 	_refresh_player_colors()
 	_refresh_match_tint()
 	start_local_match()
+
+# A loadout's extra squares in board coordinates; black's are mirrored onto
+# the top half the same way its pieces are (y -> 7 - y).
+func _pola_loadoutu(index: int, mirror: bool) -> Array:
+	var result: Array = []
+	for pole in PozycjaOsobista.loadout_tiles(index):
+		result.append([pole.x, 7 - pole.y if mirror else pole.y])
+	return result
+
+# Lays a side's pre-placed squares (from the setup screen) before any piece
+# stands on them, and takes them out of that side's TILE_COUNT pool. Input is
+# wire-format [[x, y], ...] (online it comes straight off the network), so it
+# is re-checked here: own half only, inside the size limit, at most
+# TILE_COUNT of them.
+func _poloz_pola_startowe(pola: Array, kolor: String) -> void:
+	var placed := 0
+	for raw in pola:
+		if placed >= PozycjaOsobista.TILE_COUNT:
+			break
+		if not (raw is Array) or raw.size() < 2:
+			continue
+		var pole := Vector2i(int(raw[0]), int(raw[1]))
+		var own_half := pole.y >= 4 if kolor == "b" else pole.y <= 3
+		if not own_half or not pole_w_granicach(pole) or pole_na_planszy(pole):
+			continue
+		dodaj_pole(pole)
+		placed += 1
+	var left := maxi(0, PozycjaOsobista.TILE_COUNT - placed)
+	if kolor == "b":
+		bialy_tiles = left
+	else:
+		czarny_tiles = left
 
 func _show_boss_picker() -> void:
 	white_loadout_choice = 0 if PozycjaOsobista.loadout_has_king(0) else 1
@@ -518,9 +554,13 @@ func _begin_boss_fight(boss_index: int, loadout_index: int) -> void:
 	active_cards = {"b": str(loadout.get("karta", "")), "c": str(boss["card"])}
 	player_nicknames = {"b": PozycjaOsobista.nickname, "c": str(boss["name"])}
 	_apply_active_cards_setup()
+	_poloz_pola_startowe(_pola_loadoutu(loadout_index, false), "b")
 	for piece in loadout.get("ustawienie", []):
 		dodaj(str(piece[0]), "b", piece[1])
 	if str(boss["army"]) == "mirror":
+		# The mirrored boss gets the mirrored squares too; its own tile stock
+		# is set from BOSSES below either way.
+		_poloz_pola_startowe(_pola_loadoutu(loadout_index, true), "c")
 		for piece in loadout.get("ustawienie", []):
 			dodaj(str(piece[0]), "c", Vector2i(piece[1].x, 7 - piece[1].y))
 	else:
@@ -641,7 +681,7 @@ func _show_coin(can_launch: bool) -> void:
 	add_child(coin_window)
 
 func _on_coin_result(result: String) -> void:
-	kolor_posuniecia = GameRules.starting_turn(_wire_pieces("b"), _wire_pieces("c"), result)
+	kolor_posuniecia = GameRules.starting_turn(_wire_pieces("b"), _wire_pieces("c"), result, dostepne_pola)
 	if NetworkManager.is_online:
 		NetworkManager.coin_result = result
 		NetworkManager.initial_turn = kolor_posuniecia

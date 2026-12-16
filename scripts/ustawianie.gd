@@ -35,8 +35,19 @@ const DRAG_MOVE_THRESHOLD := 4.0 / 64.0 # was "4px" back when a tile was 64px; s
 const BOARD_AREA_TOP := 152.0
 const BOARD_AREA_BOTTOM := 428.0
 
+const TILE_HINT_COLOR := Color(1.0, 0.82, 0.2, 0.6) # same yellow as main.gd's PLACE_HINT_COLOR
+const HINT_Y := 0.02
+const HINT_SIZE := 0.88
+
 var figury: Array = []
 var dostepne_pola: Array[Vector2i] = []
+# Extra squares of the edited loadout, on top of the base 6x3 (see
+# PozycjaOsobista.TILE_COUNT). Kept in step with PozycjaOsobista.pola.
+var extra_pola: Array[Vector2i] = []
+var tile_mode := false
+var pola_toggle: Button
+var tile_hints: Array[MeshInstance3D] = []
+var tile_hint_material: StandardMaterial3D
 var tiles: Dictionary = {} # Vector2i -> BoardTile, mirrors dostepne_pola visually
 var board_min_v := Vector2i.ZERO
 var board_max_v := Vector2i.ZERO
@@ -56,10 +67,15 @@ var nad_meczem := false
 func _ready() -> void:
 	Muzyka.graj("kreator")
 	BoardTile.setup_board(board_viewport, board_root)
-	generacja_pol(1, 4, 6, 6)
+	generacja_pol(PozycjaOsobista.BASE_MIN.x, PozycjaOsobista.BASE_MIN.y, PozycjaOsobista.BASE_MAX.x, PozycjaOsobista.BASE_MAX.y)
 	_compute_board_bounds()
 	for pole in dostepne_pola:
 		_spawn_tile(pole)
+	tile_hint_material = StandardMaterial3D.new()
+	tile_hint_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tile_hint_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tile_hint_material.albedo_color = TILE_HINT_COLOR
+	_create_pola_toggle()
 	_on_window_resized()
 	get_viewport().size_changed.connect(_on_window_resized)
 	synchronizacja()
@@ -67,7 +83,7 @@ func _ready() -> void:
 	for i in range(loadout_buttons.size()):
 		loadout_buttons[i].pressed.connect(_on_loadout_slot_pressed.bind(i))
 	_refresh_loadout_buttons()
-	$Opis.text = "Przeciągnij figurę, aby ją przenieść · PPM: usuń"
+	$Opis.text = "Przeciągnij: przenieś · PPM: usuń · \"Pola\": dokładaj pola"
 	$Opis.add_theme_font_size_override("font_size", 14)
 	$Opis.position.x = 8
 	$Opis.size.x = 496
@@ -87,14 +103,11 @@ func _on_window_resized() -> void:
 	Viewport3D.fit_to_pixels(board_container, Rect2(0.0, BOARD_AREA_TOP, viewport_size.x, height))
 	_center_camera()
 
+# Framed on the whole zone extra squares may go in, not just the squares laid
+# so far - otherwise the camera would jump every time a square is added.
 func _compute_board_bounds() -> void:
-	var min_pole := dostepne_pola[0]
-	var max_pole := dostepne_pola[0]
-	for pole in dostepne_pola:
-		min_pole = Vector2i(mini(min_pole.x, pole.x), mini(min_pole.y, pole.y))
-		max_pole = Vector2i(maxi(max_pole.x, pole.x), maxi(max_pole.y, pole.y))
-	board_min_v = min_pole
-	board_max_v = max_pole
+	board_min_v = PozycjaOsobista.TILE_ZONE_MIN
+	board_max_v = PozycjaOsobista.TILE_ZONE_MAX
 
 # Frames the camera so the whole (fixed-size) creator board fits inside the
 # viewport, at a fixed angled tilt - no flipping needed here, unlike the
@@ -149,6 +162,7 @@ func _on_loadout_slot_pressed(index: int) -> void:
 	PozycjaOsobista.save_loadouts()
 	PozycjaOsobista.editing_loadout_index = index
 	_cancel_drag()
+	_set_tile_mode(false)
 	synchronizacja()
 	_refresh_loadout_buttons()
 
@@ -181,6 +195,7 @@ func _process(_delta: float) -> void:
 	punkty_label.modulate = SZARY_KOLOR
 
 func _on_piece_selected(typ: String) -> void:
+	_set_tile_mode(false)
 	drag_piece_type = typ
 	dragging = true
 	if drag_preview:
@@ -196,13 +211,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		_cancel_drag()
-		var target = stoi_figura(_pole_pod_myszka())
+		var right_pole := _pole_pod_myszka()
+		var target = stoi_figura(right_pole)
 		if target:
 			usun_figure(target)
 			PozycjaOsobista.save_loadouts()
+		elif right_pole in extra_pola:
+			_usun_pole(right_pole)
 		get_viewport().set_input_as_handled()
 		return
 	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if tile_mode:
+		if event.pressed:
+			_kliknij_pole(_pole_pod_myszka())
 		return
 	if dragging:
 		if dragged_figure:
@@ -313,11 +335,111 @@ func generacja_pol(x: int, y: int, width: int, height: int) -> void:
 		for h in range(y, height + 1):
 			dostepne_pola.append(Vector2i(w, h))
 
-func _spawn_tile(pole: Vector2i) -> void:
+func _spawn_tile(pole: Vector2i, animate: bool = false) -> void:
 	var is_light := (pole.x + pole.y) % 2 == 0
 	var tile := BoardTile.create(pole, _tile_to_world(pole), TILE_SIZE_3D, is_light)
 	board_root.add_child(tile)
 	tiles[pole] = tile
+	if animate:
+		tile.play_rise_in()
+
+# --- Extra squares (pola) -------------------------------------------------
+
+func _create_pola_toggle() -> void:
+	pola_toggle = Button.new()
+	pola_toggle.toggle_mode = true
+	pola_toggle.position = Vector2(10, 122)
+	pola_toggle.size = Vector2(140, 28)
+	pola_toggle.toggled.connect(func(on: bool): _set_tile_mode(on))
+	add_child(pola_toggle)
+	_refresh_pola_toggle()
+
+func _refresh_pola_toggle() -> void:
+	if pola_toggle == null:
+		return
+	pola_toggle.text = "Pola: %d/%d" % [extra_pola.size(), PozycjaOsobista.TILE_COUNT]
+	pola_toggle.set_pressed_no_signal(tile_mode)
+
+func _set_tile_mode(on: bool) -> void:
+	if on:
+		_cancel_drag()
+	tile_mode = on
+	_refresh_pola_toggle()
+	_refresh_tile_hints()
+
+# Yellow squares = where another extra square can still go. Shown only in
+# tile mode, and only while the pool isn't spent.
+func _refresh_tile_hints() -> void:
+	for hint in tile_hints:
+		hint.queue_free()
+	tile_hints.clear()
+	if not tile_mode or extra_pola.size() >= PozycjaOsobista.TILE_COUNT:
+		return
+	for x in range(board_min_v.x, board_max_v.x + 1):
+		for y in range(board_min_v.y, board_max_v.y + 1):
+			var pole := Vector2i(x, y)
+			if PozycjaOsobista.is_tile_zone_square(pole) and not pole_na_planszy(pole):
+				var hint := MeshInstance3D.new()
+				var mesh := PlaneMesh.new()
+				mesh.size = Vector2(HINT_SIZE, HINT_SIZE) * TILE_SIZE_3D
+				hint.mesh = mesh
+				hint.material_override = tile_hint_material
+				hint.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				hint.position = _tile_to_world(pole) + Vector3(0.0, HINT_Y, 0.0)
+				board_root.add_child(hint)
+				tile_hints.append(hint)
+
+# Tile mode click: empty zone square -> lay a square; own extra square ->
+# take it back (only if no piece stands on it).
+func _kliknij_pole(pole: Vector2i) -> void:
+	if pole in extra_pola:
+		_usun_pole(pole)
+		return
+	if PozycjaOsobista.is_tile_zone_square(pole) and not pole_na_planszy(pole) \
+			and extra_pola.size() < PozycjaOsobista.TILE_COUNT:
+		_dodaj_pole(pole, true)
+		PozycjaOsobista.pola.append(pole)
+		PozycjaOsobista.save_loadouts()
+		$dzwiek/ruch.play()
+		_refresh_pola_toggle()
+		_refresh_tile_hints()
+		return
+	$dzwiek/zakaz.play()
+
+func _dodaj_pole(pole: Vector2i, animate: bool = false) -> void:
+	extra_pola.append(pole)
+	dostepne_pola.append(pole)
+	_spawn_tile(pole, animate)
+
+func _usun_pole(pole: Vector2i) -> void:
+	if stoi_figura(pole):
+		$dzwiek/zakaz.play() # move or remove the piece first
+		return
+	_zdejmij_pole(pole)
+	PozycjaOsobista.pola.erase(pole)
+	PozycjaOsobista.save_loadouts()
+	$dzwiek/zakaz.play()
+	_refresh_pola_toggle()
+	_refresh_tile_hints()
+
+func _zdejmij_pole(pole: Vector2i) -> void:
+	extra_pola.erase(pole)
+	dostepne_pola.erase(pole)
+	if tiles.has(pole):
+		tiles[pole].queue_free()
+		tiles.erase(pole)
+
+func _wczytaj_pola() -> void:
+	for pole in extra_pola.duplicate():
+		_zdejmij_pole(pole)
+	var valid: Array[Vector2i] = PozycjaOsobista.loadout_tiles(PozycjaOsobista.editing_loadout_index)
+	for pole in valid:
+		_dodaj_pole(pole)
+	if valid.size() != PozycjaOsobista.pola.size():
+		PozycjaOsobista.pola = Array(valid)
+		PozycjaOsobista.save_loadouts()
+	_refresh_pola_toggle()
+	_refresh_tile_hints()
 
 # Casts a ray from the camera through the mouse position onto the board's
 # ground plane (y=0) and returns the world hit point, or null if the ray
@@ -373,6 +495,8 @@ func reset() -> void:
 
 func synchronizacja() -> void:
 	reset()
+	# Squares first, so pieces standing on extra squares validate below.
+	_wczytaj_pola()
 	# Defensively re-validate on every load/slot-switch: a piece outside
 	# dostepne_pola (or stacked on another piece) would otherwise render
 	# with no board tile under it - "floating" - and still count toward the
@@ -391,7 +515,12 @@ func _on_reset_pressed() -> void:
 	_cancel_drag()
 	reset()
 	PozycjaOsobista.ustawienie.clear()
+	for pole in extra_pola.duplicate():
+		_zdejmij_pole(pole)
+	PozycjaOsobista.pola.clear()
 	PozycjaOsobista.save_loadouts()
+	_refresh_pola_toggle()
+	_refresh_tile_hints()
 
 func _on_menu_pressed() -> void:
 	PozycjaOsobista.save_loadouts()
