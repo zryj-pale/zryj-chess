@@ -17,6 +17,8 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 config/name="zryj chess"
 run/main_scene="uid://b1d864e021a2s"
 config/features=PackedStringArray("4.7", "Mobile")
+config/icon="res://assets/ekran poczatkowy/logo.png"
+config/windows_native_icon="res://assets/ekran poczatkowy/logo.ico"
 boot_splash/image="uid://cmbtixykhyb0q"
 
 [autoload]
