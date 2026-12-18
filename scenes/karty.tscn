@@ -52,7 +52,14 @@ size_flags_vertical = 3
 size_flags_horizontal = 4
 horizontal_scroll_mode = 0
 
-[node name="Grid" type="GridContainer" parent="Margin/VBox/GridScroll"]
+[node name="GridPad" type="MarginContainer" parent="Margin/VBox/GridScroll"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 14
+
+[node name="Grid" type="GridContainer" parent="Margin/VBox/GridScroll/GridPad"]
 layout_mode = 2
 theme_override_constants/h_separation = 16
 theme_override_constants/v_separation = 16

@@ -11,7 +11,7 @@ const CARDS_PER_PAGE := 8
 const GRID_COLUMNS := 4
 const CARD_SIZE := Vector2(108, 144) # 3:4 aspect ratio
 
-@onready var grid: GridContainer = $Margin/VBox/GridScroll/Grid
+@onready var grid: GridContainer = $Margin/VBox/GridScroll/GridPad/Grid
 @onready var page_label: Label = $Margin/VBox/Footer/PageLabel
 @onready var prev_button: Button = $Margin/VBox/Footer/PrevButton
 @onready var next_button: Button = $Margin/VBox/Footer/NextButton
@@ -79,8 +79,32 @@ func _make_card_button(id: String) -> Button:
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	button.text = CardRegistry.display_name(id) + "\n\n" + CardRegistry.description(id)
 	button.add_theme_font_size_override("font_size", 11)
+	# Tilts hard and catches a sheen on hover (see ui_efekty.gd).
+	button.set_meta("karta", true)
+	var zloto := Color(0.82, 0.66, 0.32)
+	button.add_theme_stylebox_override("normal", _styl_karty(Color(0.13, 0.12, 0.18), zloto.darkened(0.35), 2, Color(0, 0, 0, 0.45)))
+	button.add_theme_stylebox_override("hover", _styl_karty(Color(0.17, 0.15, 0.23), zloto, 2, Color(0, 0, 0, 0.55)))
+	button.add_theme_stylebox_override("pressed", _styl_karty(Color(0.22, 0.18, 0.12), zloto.lightened(0.3), 3, Color(1.0, 0.8, 0.35, 0.55)))
+	button.add_theme_stylebox_override("hover_pressed", _styl_karty(Color(0.25, 0.2, 0.13), zloto.lightened(0.4), 3, Color(1.0, 0.8, 0.35, 0.7)))
+	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	for stan in ["font_color", "font_hover_color", "font_focus_color"]:
+		button.add_theme_color_override(stan, Color(0.92, 0.88, 0.8))
+	for stan in ["font_pressed_color", "font_hover_pressed_color"]:
+		button.add_theme_color_override(stan, Color(1.0, 0.93, 0.7))
 	button.pressed.connect(_on_card_pressed.bind(id))
 	return button
+
+func _styl_karty(tlo: Color, ramka: Color, grubosc: int, cien: Color) -> StyleBoxFlat:
+	var styl := StyleBoxFlat.new()
+	styl.bg_color = tlo
+	styl.border_color = ramka
+	styl.set_border_width_all(grubosc)
+	styl.set_corner_radius_all(10)
+	styl.shadow_color = cien
+	styl.shadow_size = 8
+	styl.shadow_offset = Vector2(0, 3)
+	styl.set_content_margin_all(8)
+	return styl
 
 func _on_card_pressed(id: String) -> void:
 	PozycjaOsobista.wybrana_karta = "" if PozycjaOsobista.wybrana_karta == id else id

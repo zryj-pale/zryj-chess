@@ -27,6 +27,7 @@ PozycjaOsobista="*res://scripts/pozycja_osobista.gd"
 NetworkManager="*res://scripts/network_manager.gd"
 Ustawienia="*res://scripts/ustawienia.gd"
 Muzyka="*res://scripts/muzyka.gd"
+UiEfekty="*res://scripts/ui_efekty.gd"
 
 [display]
 
